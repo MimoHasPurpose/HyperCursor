@@ -565,15 +565,15 @@ export class HyperCursorChatViewProvider implements vscode.WebviewViewProvider {
         function renderMarkdown(text) {
             let html = escapeHtml(text);
 
-            html = html.replace(/```(\\w*)\\n([\\s\\S]*?)```/g, (match, lang, code) => {
+            html = html.replace(/\`\`\`(\\w*)\\n([\\s\\S]*?)\`\`\`/g, (match, lang, code) => {
                 const rawCode = unescapeHtml(code);
-                return \`<pre><code class="language-\${lang}">\${code}</code><div class="code-actions">
-                    <button class="action-btn insert-btn" data-code="\${encodeURIComponent(rawCode)}">Insert at Cursor</button>
-                    <button class="action-btn replace-btn" data-code="\${encodeURIComponent(rawCode)}">Replace Selection</button>
-                </div></pre>\`;
+                return '<pre><code class="language-' + lang + '">' + code + '</code><div class="code-actions">' +
+                    '<button class="action-btn insert-btn" data-code="' + encodeURIComponent(rawCode) + '">Insert at Cursor</button>' +
+                    '<button class="action-btn replace-btn" data-code="' + encodeURIComponent(rawCode) + '">Replace Selection</button>' +
+                '</div></pre>';
             });
 
-            html = html.replace(/`([^`]+)`/g, '<code>$1</code>');
+            html = html.replace(/\`([^\`]+)\`/g, '<code>$1</code>');
             html = html.replace(/\\*\\*(.*?)\\*\\*/g, '<strong>$1</strong>');
             html = html.replace(/\\n/g, '<br>');
 

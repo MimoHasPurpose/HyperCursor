@@ -22,7 +22,7 @@ export function activate(context: vscode.ExtensionContext) {
     const inlineCompletionProvider = new HyperCursorInlineCompletionProvider();
     context.subscriptions.push(
         vscode.languages.registerInlineCompletionItemProvider(
-            { pattern: '**' },
+            [{ scheme: 'file' }, { scheme: 'untitled' }],
             inlineCompletionProvider
         )
     );
@@ -58,7 +58,7 @@ export function activate(context: vscode.ExtensionContext) {
 
     // 5. Listen to Configuration Changes
     context.subscriptions.push(
-        vscode.workspace.onDidChangeConfiguration((e) => {
+        vscode.workspace.onDidChangeConfiguration((e: vscode.ConfigurationChangeEvent) => {
             if (e.affectsConfiguration('hyperCursor')) {
                 updateStatusBar();
             }

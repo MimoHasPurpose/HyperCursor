@@ -1,7 +1,4 @@
 import * as vscode from 'vscode';
-import * as http from 'http';
-import * as https from 'https';
-import { URL } from 'url';
 
 export interface ChatMessage {
     role: 'system' | 'user' | 'assistant';
@@ -42,8 +39,11 @@ export class LLMService {
             : `${config.baseUrl}/v1/models`;
 
         try {
-            const res = await this.httpGet(endpoint);
-            const data = JSON.parse(res);
+            const res = await fetch(endpoint);
+            if (!res.ok) {
+                return [config.model];
+            }
+            const data: any = await res.json();
             if (isOllama && data.models && Array.isArray(data.models)) {
                 return data.models.map((m: any) => m.name || m.model);
             } else if (data.data && Array.isArray(data.data)) {
@@ -75,209 +75,152 @@ export class LLMService {
         }
         allMessages.push(...messages);
 
-        if (isOllama) {
-            const url = `${config.baseUrl}/api/chat`;
-            const payload = JSON.stringify({
+        const controller = new AbortController();
+        if (cancellationToken) {
+            cancellationToken.onCancellationRequested(() => controller.abort());
+        }
+
+        const url = isOllama 
+            ? `${config.baseUrl}/api/chat`
+            : `${config.baseUrl}/v1/chat/completions`;
+
+        const payload = isOllama
+            ? {
                 model: config.model,
                 messages: allMessages,
                 stream: true,
-                options: {
-                    temperature: config.temperature
-                }
-            });
-
-            this.postStream(url, payload, (dataStr) => {
-                const lines = dataStr.split('\n').filter(l => l.trim().length > 0);
-                for (const line of lines) {
-                    try {
-                        const parsed = JSON.parse(line);
-                        if (parsed.message?.content) {
-                            onChunk(parsed.message.content);
-                        }
-                    } catch (e) {
-                        // ignore partial JSON lines
-                    }
-                }
-            }, onDone, onError, cancellationToken);
-
-        } else {
-            // OpenAI Compatible API
-            const url = `${config.baseUrl}/v1/chat/completions`;
-            const payload = JSON.stringify({
+                options: { temperature: config.temperature }
+              }
+            : {
                 model: config.model,
                 messages: allMessages,
                 temperature: config.temperature,
                 stream: true
+              };
+
+        try {
+            const response = await fetch(url, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(payload),
+                signal: controller.signal
             });
 
+            if (!response.ok) {
+                const text = await response.text();
+                onError(new Error(`Server error (${response.status}): ${text}`));
+                return;
+            }
+
+            if (!response.body) {
+                onError(new Error('No response body received from server'));
+                return;
+            }
+
+            const reader = (response.body as any).getReader();
+            const decoder = new TextDecoder('utf-8');
             let buffer = '';
-            this.postStream(url, payload, (dataStr) => {
-                buffer += dataStr;
+
+            while (true) {
+                const { done, value } = await reader.read();
+                if (done) break;
+
+                buffer += decoder.decode(value, { stream: true });
                 const lines = buffer.split('\n');
-                buffer = lines.pop() || ''; // Keep incomplete line in buffer
+                buffer = lines.pop() || ''; // Keep trailing incomplete line in buffer
 
                 for (const line of lines) {
                     const trimmed = line.trim();
-                    if (trimmed.startsWith('data: ')) {
-                        const jsonStr = trimmed.replace(/^data:\s*/, '');
-                        if (jsonStr === '[DONE]') {
-                            continue;
-                        }
+                    if (!trimmed) continue;
+
+                    if (isOllama) {
                         try {
-                            const parsed = JSON.parse(jsonStr);
-                            const content = parsed.choices?.[0]?.delta?.content;
-                            if (content) {
-                                onChunk(content);
+                            const parsed = JSON.parse(trimmed);
+                            if (parsed.message?.content) {
+                                onChunk(parsed.message.content);
                             }
                         } catch (e) {
-                            // ignore partial JSON line
+                            // ignore malformed JSON chunk
+                        }
+                    } else {
+                        // OpenAI format
+                        if (trimmed.startsWith('data: ')) {
+                            const jsonStr = trimmed.replace(/^data:\s*/, '');
+                            if (jsonStr === '[DONE]') continue;
+                            try {
+                                const parsed = JSON.parse(jsonStr);
+                                const content = parsed.choices?.[0]?.delta?.content;
+                                if (content) onChunk(content);
+                            } catch (e) {
+                                // ignore
+                            }
                         }
                     }
                 }
-            }, onDone, onError, cancellationToken);
+            }
+
+            // Flush remaining buffer if any
+            if (buffer.trim()) {
+                if (isOllama) {
+                    try {
+                        const parsed = JSON.parse(buffer.trim());
+                        if (parsed.message?.content) onChunk(parsed.message.content);
+                    } catch (e) {}
+                }
+            }
+
+            onDone();
+
+        } catch (err: any) {
+            if (err.name === 'AbortError') {
+                onError(new Error('Request cancelled'));
+            } else {
+                onError(err);
+            }
         }
     }
 
     /**
      * Non-streaming quick completion for inline ghost text / edit actions
      */
-    static async getQuickCompletion(prompt: string, maxTokens: number = 256): Promise<string> {
+    static async getQuickCompletion(prompt: string, maxTokens: number = 32): Promise<string> {
         const config = getConfig();
         const isOllama = config.provider.includes('Ollama');
         const activeModel = config.inlineCompletionModel || config.model;
 
         if (isOllama) {
             const url = `${config.baseUrl}/api/generate`;
-            const payload = JSON.stringify({
-                model: activeModel,
-                prompt,
-                stream: false,
-                options: {
-                    temperature: 0.1,
-                    num_predict: maxTokens
-                }
+            const res = await fetch(url, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    model: activeModel,
+                    prompt,
+                    stream: false,
+                    options: {
+                        temperature: 0.1,
+                        num_predict: maxTokens,
+                        stop: ["\n"]
+                    }
+                })
             });
-            const res = await this.httpPost(url, payload);
-            const parsed = JSON.parse(res);
-            return parsed.response || '';
+            const data: any = await res.json();
+            return data.response || '';
         } else {
             const url = `${config.baseUrl}/v1/completions`;
-            const payload = JSON.stringify({
-                model: activeModel,
-                prompt,
-                max_tokens: maxTokens,
-                temperature: 0.1
-            });
-            const res = await this.httpPost(url, payload);
-            const parsed = JSON.parse(res);
-            return parsed.choices?.[0]?.text || '';
-        }
-    }
-
-    private static httpGet(urlStr: string): Promise<string> {
-        return new Promise((resolve, reject) => {
-            const parsedUrl = new URL(urlStr);
-            const lib = parsedUrl.protocol === 'https:' ? https : http;
-            const req = lib.get(parsedUrl, { timeout: 5000 }, (res) => {
-                let body = '';
-                res.on('data', chunk => body += chunk);
-                res.on('end', () => {
-                    if (res.statusCode && res.statusCode >= 200 && res.statusCode < 300) {
-                        resolve(body);
-                    } else {
-                        reject(new Error(`HTTP ${res.statusCode}: ${body}`));
-                    }
-                });
-            });
-            req.on('error', reject);
-            req.on('timeout', () => {
-                req.destroy();
-                reject(new Error('Request timed out'));
-            });
-        });
-    }
-
-    private static httpPost(urlStr: string, bodyData: string): Promise<string> {
-        return new Promise((resolve, reject) => {
-            const parsedUrl = new URL(urlStr);
-            const lib = parsedUrl.protocol === 'https:' ? https : http;
-            const req = lib.request(parsedUrl, {
+            const res = await fetch(url, {
                 method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json',
-                    'Content-Length': Buffer.byteLength(bodyData)
-                },
-                timeout: 30000
-            }, (res) => {
-                let responseBody = '';
-                res.on('data', chunk => responseBody += chunk);
-                res.on('end', () => {
-                    if (res.statusCode && res.statusCode >= 200 && res.statusCode < 300) {
-                        resolve(responseBody);
-                    } else {
-                        reject(new Error(`HTTP ${res.statusCode}: ${responseBody}`));
-                    }
-                });
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    model: activeModel,
+                    prompt,
+                    max_tokens: maxTokens,
+                    temperature: 0.1,
+                    stop: ["\n"]
+                })
             });
-
-            req.on('error', reject);
-            req.on('timeout', () => {
-                req.destroy();
-                reject(new Error('Request timed out'));
-            });
-            req.write(bodyData);
-            req.end();
-        });
-    }
-
-    private static postStream(
-        urlStr: string,
-        bodyData: string,
-        onData: (chunkStr: string) => void,
-        onDone: () => void,
-        onError: (err: Error) => void,
-        cancellationToken?: vscode.CancellationToken
-    ) {
-        const parsedUrl = new URL(urlStr);
-        const lib = parsedUrl.protocol === 'https:' ? https : http;
-
-        const req = lib.request(parsedUrl, {
-            method: 'POST',
-            headers: {
-                'Content-Type': 'application/json',
-                'Content-Length': Buffer.byteLength(bodyData)
-            }
-        }, (res) => {
-            if (res.statusCode && (res.statusCode < 200 || res.statusCode >= 300)) {
-                let errBody = '';
-                res.on('data', c => errBody += c);
-                res.on('end', () => onError(new Error(`HTTP ${res.statusCode}: ${errBody}`)));
-                return;
-            }
-
-            res.setEncoding('utf8');
-            res.on('data', (chunk: string) => {
-                onData(chunk);
-            });
-
-            res.on('end', () => {
-                onDone();
-            });
-
-            res.on('error', (err) => {
-                onError(err);
-            });
-        });
-
-        if (cancellationToken) {
-            cancellationToken.onCancellationRequested(() => {
-                req.destroy();
-                onError(new Error('User cancelled the request'));
-            });
+            const data: any = await res.json();
+            return data.choices?.[0]?.text || '';
         }
-
-        req.on('error', (err) => onError(err));
-        req.write(bodyData);
-        req.end();
     }
 }
