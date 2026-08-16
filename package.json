@@ -1,0 +1,152 @@
+{
+  "name": "smol-cursor",
+  "displayName": "Smol Cursor - Local LLM Assistant",
+  "description": "A lightweight Cursor alternative powered by your local LLM (Ollama, LM Studio, llama.cpp, etc.)",
+  "version": "0.1.0",
+  "publisher": "smol-cursor",
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "categories": [
+    "AI",
+    "Programming Languages",
+    "Other"
+  ],
+  "main": "./dist/extension.js",
+  "activationEvents": [
+    "onView:smolCursorView",
+    "onLanguage"
+  ],
+  "contributes": {
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "smolCursorSidebar",
+          "title": "Smol Cursor",
+          "icon": "$(sparkle)"
+        }
+      ]
+    },
+    "views": {
+      "smolCursorSidebar": [
+        {
+          "type": "webview",
+          "id": "smolCursorView",
+          "name": "Smol Cursor AI Chat"
+        }
+      ]
+    },
+    "commands": [
+      {
+        "command": "smolCursor.focusChat",
+        "title": "Smol Cursor: Focus Chat",
+        "icon": "$(comment-discussion)"
+      },
+      {
+        "command": "smolCursor.explainCode",
+        "title": "Smol Cursor: Explain Selected Code"
+      },
+      {
+        "command": "smolCursor.refactorCode",
+        "title": "Smol Cursor: Refactor Selected Code"
+      },
+      {
+        "command": "smolCursor.fixCode",
+        "title": "Smol Cursor: Fix / Debug Selected Code"
+      },
+      {
+        "command": "smolCursor.generateTests",
+        "title": "Smol Cursor: Generate Unit Tests"
+      },
+      {
+        "command": "smolCursor.inlineEdit",
+        "title": "Smol Cursor: Inline Edit Code (Cmd/Ctrl+K)"
+      }
+    ],
+    "keybindings": [
+      {
+        "command": "smolCursor.inlineEdit",
+        "key": "ctrl+k",
+        "mac": "cmd+k",
+        "when": "editorTextFocus"
+      }
+    ],
+    "menus": {
+      "editor/context": [
+        {
+          "command": "smolCursor.explainCode",
+          "group": "smolCursor@1"
+        },
+        {
+          "command": "smolCursor.refactorCode",
+          "group": "smolCursor@2"
+        },
+        {
+          "command": "smolCursor.fixCode",
+          "group": "smolCursor@3"
+        },
+        {
+          "command": "smolCursor.generateTests",
+          "group": "smolCursor@4"
+        }
+      ]
+    },
+    "configuration": {
+      "title": "Smol Cursor",
+      "properties": {
+        "smolCursor.provider": {
+          "type": "string",
+          "default": "Ollama Native",
+          "enum": [
+            "Ollama Native",
+            "OpenAI Compatible (LM Studio / vLLM / llama.cpp)"
+          ],
+          "description": "The type of local LLM server API format."
+        },
+        "smolCursor.baseUrl": {
+          "type": "string",
+          "default": "http://localhost:11434",
+          "description": "Base URL of your local LLM server (e.g. http://localhost:11434 for Ollama, http://localhost:1234 for LM Studio)."
+        },
+        "smolCursor.model": {
+          "type": "string",
+          "default": "qwen2.5-coder",
+          "description": "Model name to use for chat and code tasks (e.g. qwen2.5-coder, llama3.2, mistral, deepseek-r1)."
+        },
+        "smolCursor.temperature": {
+          "type": "number",
+          "default": 0.2,
+          "description": "Sampling temperature (0.0 for deterministic code generation, higher for creativity)."
+        },
+        "smolCursor.enableInlineCompletions": {
+          "type": "boolean",
+          "default": true,
+          "description": "Enable AI ghost text inline completions as you type."
+        },
+        "smolCursor.inlineCompletionModel": {
+          "type": "string",
+          "default": "",
+          "description": "Optional separate fast/smaller model for inline completions (leave blank to use main model)."
+        },
+        "smolCursor.systemPrompt": {
+          "type": "string",
+          "default": "You are Smol Cursor, an expert AI programming assistant. You write clean, correct, efficient code and provide concise explanations.",
+          "description": "System prompt sent to the LLM."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "vscode:prepublish": "npm run package",
+    "compile": "esbuild ./src/extension.ts --bundle --outfile=dist/extension.js --external:vscode --format=cjs --platform=node",
+    "watch": "esbuild ./src/extension.ts --bundle --outfile=dist/extension.js --external:vscode --format=cjs --platform=node --watch",
+    "package": "esbuild ./src/extension.ts --bundle --outfile=dist/extension.js --external:vscode --format=cjs --platform=node --minify",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@types/node": "^20.11.0",
+    "@types/vscode": "^1.85.0",
+    "esbuild": "^0.20.0",
+    "typescript": "^5.3.3"
+  }
+}
