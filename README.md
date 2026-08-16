@@ -95,3 +95,79 @@ smol-cursor/
 └── .vscode/
     └── launch.json                      # F5 Debug launcher configuration
 ```
+
+---
+
+## 🔮 Future Roadmap & Upcoming Upgrades
+
+We are working on upgrading Smol Cursor into an **Agentic Multi-LLM System** where specialized tasks automatically route to dedicated local models:
+
+### 1. 🔀 Multi-Model Agent Router Architecture
+Instead of relying on a single global model for every request, Smol Cursor will feature a dynamic **Agent Router** (`llmRouter.ts`) that assigns specialized models and tailored system prompts based on task intent.
+
+### 2. 🛡️ Dedicated Security Vulnerability Scanner (`securityAuditor`)
+* **Task Model**: `DeepSeek-R1` / `Mistral-7B-Instruct`
+* **Features**: Automated workspace and active file security auditing for OWASP Top 10 vulnerabilities, SQL injections, hardcoded secrets, and unsafe memory access with CVE severity ratings (Low/Medium/High/Critical).
+
+### 3. 💻 Automated Terminal Error Debugger (`terminalDebugger`)
+* **Task Model**: `Qwen2.5-Coder-7B`
+* **Features**: VS Code shell listener (`onDidEndTerminalShellExecution`) that detects non-zero exit codes, parses terminal stdout/stderr logs and stack traces, and pops up instant one-click terminal fix suggestions.
+
+### 4. 🔄 Code Modernization & Deprecation Checker (`codeRefactor`)
+* **Task Model**: `Codestral` / `Qwen2.5-Coder-14B`
+* **Features**: Scans legacy code for deprecated library functions, framework patterns, and outdated API endpoints, automatically refactoring them to modern coding standards.
+
+### 5. ⚡ Dedicated Low-Latency Ghost Text Model (`inlineCompletion`)
+* **Task Model**: `Qwen2.5-Coder-1.5B` / `DeepSeek-Coder-1.5B`
+* **Features**: Separate lightweight model dedicated exclusively to sub-50ms typing ghost text completions, keeping your main model reserved for complex chat and refactoring tasks.
+
+---
+
+## 🧠 Custom Security LLM Training (Kaggle Guide)
+
+You can fine-tune your own small language model (e.g. `Qwen2.5-Coder-1.5B`) specifically for **Security Vulnerability Detection & Patch Generation** on Kaggle's free T4 GPU, export it to GGUF format, and run it locally inside Ollama & Smol Cursor!
+
+### Step 1: Run Fine-Tuning Script on Kaggle
+A complete PyTorch + Unsloth QLoRA script is provided in [`scripts/train_security_model.py`](file:///home/mimo/Desktop/github/smol-cursor/scripts/train_security_model.py):
+
+```bash
+pip install unsloth trl datasets transformers torch
+python scripts/train_security_model.py
+```
+
+### Step 2: Key Training Script Logic
+The training script uses **4-bit QLoRA quantization** to train on 16GB VRAM, targets security audit dataset formats, and saves directly to GGUF:
+
+```python
+from unsloth import FastLanguageModel
+from trl import SFTTrainer
+
+# Load 1.5B parameter lightweight coder
+model, tokenizer = FastLanguageModel.from_pretrained(
+    model_name = "unsloth/Qwen2.5-Coder-1.5B-Instruct",
+    max_seq_length = 2048,
+    load_in_4bit = True,
+)
+
+# Export directly to GGUF format for Ollama!
+model.save_pretrained_gguf("smol-security-coder", tokenizer, quantization_method="q4_k_m")
+```
+
+### Step 3: Import Trained Model into Ollama
+Once Kaggle finishes training, download `smol-security-coder-unsloth.Q4_K_M.gguf` to your machine and register it with Ollama:
+
+1. Create a `Modelfile`:
+   ```dockerfile
+   FROM ./smol-security-coder-unsloth.Q4_K_M.gguf
+   PARAMETER temperature 0.1
+   SYSTEM "You are a specialized Cybersecurity LLM trained to detect code vulnerabilities and recommend secure fixes."
+   ```
+
+2. Register in Ollama:
+   ```bash
+   ollama create smol-security-coder -f Modelfile
+   ```
+
+3. Select `smol-security-coder` in Smol Cursor's model dropdown in VS Code!
+
+
