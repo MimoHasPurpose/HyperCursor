@@ -3,6 +3,7 @@ import { HyperCursorChatViewProvider } from './providers/chatViewProvider';
 import { HyperCursorInlineCompletionProvider } from './providers/inlineCompletionProvider';
 import { DiffEditProvider } from './providers/diffEditProvider';
 import { getConfig } from './services/llmService';
+import { analyzeImpact } from './impact/impactAnalyzer';
 
 let statusBarItem: vscode.StatusBarItem;
 
@@ -46,6 +47,17 @@ export function activate(context: vscode.ExtensionContext) {
         }),
         vscode.commands.registerCommand('hyperCursor.generateTests', () => {
             DiffEditProvider.handleGenerateTests(chatProvider);
+        }),
+        vscode.commands.registerCommand('hyperCursor.analyzeImpact', async () => {
+            const report = await analyzeImpact();
+
+            if (!report) {
+                return;
+            }
+
+            vscode.window.showInformationMessage(
+                `${report.target}: ${report.references.length} reference(s) found across ${report.affectedFiles.length} affected file(s). Risk: ${report.riskLevel}`
+            );
         })
     );
 

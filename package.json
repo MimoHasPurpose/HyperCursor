@@ -15,7 +15,8 @@
   "main": "./dist/extension.js",
   "activationEvents": [
     "onView:hyperCursorView",
-    "onLanguage"
+    "onLanguage",
+    "onCommand:hyperCursor.analyzeImpact"
   ],
   "contributes": {
     "viewsContainers": {
@@ -61,6 +62,10 @@
       {
         "command": "hyperCursor.inlineEdit",
         "title": "HyperCursor: Inline Edit Code (Cmd/Ctrl+K)"
+      },
+      {
+        "command": "hyperCursor.analyzeImpact",
+        "title": "HyperCursor: Analyze Code Impact"
       }
     ],
     "keybindings": [
@@ -88,6 +93,10 @@
         {
           "command": "hyperCursor.generateTests",
           "group": "hyperCursor@4"
+        },
+        {
+          "command": "hyperCursor.analyzeImpact",
+          "group": "hyperCursor@5"
         }
       ]
     },
