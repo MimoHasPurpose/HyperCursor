@@ -1,9 +1,9 @@
 {
-  "name": "smol-cursor",
-  "displayName": "Smol Cursor - Local LLM Assistant",
-  "description": "A lightweight Cursor alternative powered by your local LLM (Ollama, LM Studio, llama.cpp, etc.)",
-  "version": "0.1.0",
-  "publisher": "smol-cursor",
+  "name": "hyper-cursor",
+  "displayName": "HyperCursor - Local AI Code Assistant (Cursor Alternative)",
+  "description": "The ultimate open-source, 100% private Cursor alternative powered by your local LLM (Ollama, LM Studio, llama.cpp, vLLM)",
+  "version": "0.2.0",
+  "publisher": "hyper-cursor",
   "engines": {
     "vscode": "^1.85.0"
   },
@@ -14,58 +14,58 @@
   ],
   "main": "./dist/extension.js",
   "activationEvents": [
-    "onView:smolCursorView",
+    "onView:hyperCursorView",
     "onLanguage"
   ],
   "contributes": {
     "viewsContainers": {
       "activitybar": [
         {
-          "id": "smolCursorSidebar",
-          "title": "Smol Cursor",
+          "id": "hyperCursorSidebar",
+          "title": "HyperCursor",
           "icon": "$(sparkle)"
         }
       ]
     },
     "views": {
-      "smolCursorSidebar": [
+      "hyperCursorSidebar": [
         {
           "type": "webview",
-          "id": "smolCursorView",
-          "name": "Smol Cursor AI Chat"
+          "id": "hyperCursorView",
+          "name": "HyperCursor AI Chat"
         }
       ]
     },
     "commands": [
       {
-        "command": "smolCursor.focusChat",
-        "title": "Smol Cursor: Focus Chat",
+        "command": "hyperCursor.focusChat",
+        "title": "HyperCursor: Focus Chat",
         "icon": "$(comment-discussion)"
       },
       {
-        "command": "smolCursor.explainCode",
-        "title": "Smol Cursor: Explain Selected Code"
+        "command": "hyperCursor.explainCode",
+        "title": "HyperCursor: Explain Selected Code"
       },
       {
-        "command": "smolCursor.refactorCode",
-        "title": "Smol Cursor: Refactor Selected Code"
+        "command": "hyperCursor.refactorCode",
+        "title": "HyperCursor: Refactor Selected Code"
       },
       {
-        "command": "smolCursor.fixCode",
-        "title": "Smol Cursor: Fix / Debug Selected Code"
+        "command": "hyperCursor.fixCode",
+        "title": "HyperCursor: Fix / Debug Selected Code"
       },
       {
-        "command": "smolCursor.generateTests",
-        "title": "Smol Cursor: Generate Unit Tests"
+        "command": "hyperCursor.generateTests",
+        "title": "HyperCursor: Generate Unit Tests"
       },
       {
-        "command": "smolCursor.inlineEdit",
-        "title": "Smol Cursor: Inline Edit Code (Cmd/Ctrl+K)"
+        "command": "hyperCursor.inlineEdit",
+        "title": "HyperCursor: Inline Edit Code (Cmd/Ctrl+K)"
       }
     ],
     "keybindings": [
       {
-        "command": "smolCursor.inlineEdit",
+        "command": "hyperCursor.inlineEdit",
         "key": "ctrl+k",
         "mac": "cmd+k",
         "when": "editorTextFocus"
@@ -74,27 +74,27 @@
     "menus": {
       "editor/context": [
         {
-          "command": "smolCursor.explainCode",
-          "group": "smolCursor@1"
+          "command": "hyperCursor.explainCode",
+          "group": "hyperCursor@1"
         },
         {
-          "command": "smolCursor.refactorCode",
-          "group": "smolCursor@2"
+          "command": "hyperCursor.refactorCode",
+          "group": "hyperCursor@2"
         },
         {
-          "command": "smolCursor.fixCode",
-          "group": "smolCursor@3"
+          "command": "hyperCursor.fixCode",
+          "group": "hyperCursor@3"
         },
         {
-          "command": "smolCursor.generateTests",
-          "group": "smolCursor@4"
+          "command": "hyperCursor.generateTests",
+          "group": "hyperCursor@4"
         }
       ]
     },
     "configuration": {
-      "title": "Smol Cursor",
+      "title": "HyperCursor",
       "properties": {
-        "smolCursor.provider": {
+        "hyperCursor.provider": {
           "type": "string",
           "default": "Ollama Native",
           "enum": [
@@ -103,34 +103,34 @@
           ],
           "description": "The type of local LLM server API format."
         },
-        "smolCursor.baseUrl": {
+        "hyperCursor.baseUrl": {
           "type": "string",
           "default": "http://localhost:11434",
           "description": "Base URL of your local LLM server (e.g. http://localhost:11434 for Ollama, http://localhost:1234 for LM Studio)."
         },
-        "smolCursor.model": {
+        "hyperCursor.model": {
           "type": "string",
           "default": "qwen2.5-coder",
-          "description": "Model name to use for chat and code tasks (e.g. qwen2.5-coder, llama3.2, mistral, deepseek-r1)."
+          "description": "Model name to use for chat and code tasks (e.g. qwen2.5-coder, llama3.2, mistral, deepseek-r1, hyper-personal-coder)."
         },
-        "smolCursor.temperature": {
+        "hyperCursor.temperature": {
           "type": "number",
           "default": 0.2,
           "description": "Sampling temperature (0.0 for deterministic code generation, higher for creativity)."
         },
-        "smolCursor.enableInlineCompletions": {
+        "hyperCursor.enableInlineCompletions": {
           "type": "boolean",
           "default": true,
           "description": "Enable AI ghost text inline completions as you type."
         },
-        "smolCursor.inlineCompletionModel": {
+        "hyperCursor.inlineCompletionModel": {
           "type": "string",
           "default": "",
           "description": "Optional separate fast/smaller model for inline completions (leave blank to use main model)."
         },
-        "smolCursor.systemPrompt": {
+        "hyperCursor.systemPrompt": {
           "type": "string",
-          "default": "You are Smol Cursor, an expert AI programming assistant. You write clean, correct, efficient code and provide concise explanations.",
+          "default": "You are HyperCursor, an expert AI programming assistant. You write clean, correct, efficient code and provide concise explanations.",
           "description": "System prompt sent to the LLM."
         }
       }

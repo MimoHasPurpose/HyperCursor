@@ -2,8 +2,8 @@ import * as vscode from 'vscode';
 import { LLMService, ChatMessage, getConfig } from '../services/llmService';
 import { getActiveEditorContext, insertAtCursor, replaceSelection } from '../utils/editorUtils';
 
-export class SmolCursorChatViewProvider implements vscode.WebviewViewProvider {
-    public static readonly viewType = 'smolCursorView';
+export class HyperCursorChatViewProvider implements vscode.WebviewViewProvider {
+    public static readonly viewType = 'hyperCursorView';
     private _view?: vscode.WebviewView;
     private _messages: ChatMessage[] = [];
     private _cancellationTokenSource?: vscode.CancellationTokenSource;
@@ -24,7 +24,6 @@ export class SmolCursorChatViewProvider implements vscode.WebviewViewProvider {
 
         webviewView.webview.html = this._getHtmlForWebview(webviewView.webview);
 
-        // Fetch models when view becomes visible
         this._updateModelList();
 
         webviewView.webview.onDidReceiveMessage(async (data) => {
@@ -54,11 +53,11 @@ export class SmolCursorChatViewProvider implements vscode.WebviewViewProvider {
                     await this._updateModelList();
                     break;
                 case 'selectModel':
-                    await vscode.workspace.getConfiguration('smolCursor').update('model', data.model, vscode.ConfigurationTarget.Global);
+                    await vscode.workspace.getConfiguration('hyperCursor').update('model', data.model, vscode.ConfigurationTarget.Global);
                     vscode.window.showInformationMessage(`Active model set to: ${data.model}`);
                     break;
                 case 'openSettings':
-                    vscode.commands.executeCommand('workbench.action.openSettings', 'smolCursor');
+                    vscode.commands.executeCommand('workbench.action.openSettings', 'hyperCursor');
                     break;
             }
         });
@@ -105,7 +104,6 @@ export class SmolCursorChatViewProvider implements vscode.WebviewViewProvider {
         const userMsg: ChatMessage = { role: 'user', content: fullPrompt };
         this._messages.push(userMsg);
 
-        // Send user message to webview UI
         this._view.webview.postMessage({
             type: 'userMessage',
             text: userPrompt,
@@ -113,11 +111,9 @@ export class SmolCursorChatViewProvider implements vscode.WebviewViewProvider {
             contextAttached: includeContext && !!editorContext
         });
 
-        // Prepare streaming assistant response
         this._view.webview.postMessage({ type: 'startResponse' });
 
         this._cancellationTokenSource = new vscode.CancellationTokenSource();
-
         let accumulatedResponse = '';
 
         try {
@@ -160,7 +156,7 @@ export class SmolCursorChatViewProvider implements vscode.WebviewViewProvider {
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Smol Cursor Chat</title>
+    <title>HyperCursor AI Chat</title>
     <style>
         :root {
             --bg-color: var(--vscode-sideBar-background);
@@ -176,11 +172,7 @@ export class SmolCursorChatViewProvider implements vscode.WebviewViewProvider {
             --code-bg: #1e1e1e;
         }
 
-        * {
-            box-sizing: border-box;
-            margin: 0;
-            padding: 0;
-        }
+        * { box-sizing: border-box; margin: 0; padding: 0; }
 
         body {
             font-family: var(--vscode-font-family, system-ui, -apple-system, sans-serif);
@@ -217,14 +209,9 @@ export class SmolCursorChatViewProvider implements vscode.WebviewViewProvider {
             letter-spacing: 0.3px;
         }
 
-        .sparkle-icon {
-            color: #60a5fa;
-        }
+        .sparkle-icon { color: #60a5fa; }
 
-        .controls {
-            display: flex;
-            gap: 6px;
-        }
+        .controls { display: flex; gap: 6px; }
 
         .icon-btn {
             background: transparent;
@@ -237,16 +224,9 @@ export class SmolCursorChatViewProvider implements vscode.WebviewViewProvider {
             transition: opacity 0.2s, background 0.2s;
         }
 
-        .icon-btn:hover {
-            opacity: 1;
-            background: rgba(255, 255, 255, 0.1);
-        }
+        .icon-btn:hover { opacity: 1; background: rgba(255, 255, 255, 0.1); }
 
-        .model-selector-bar {
-            display: flex;
-            align-items: center;
-            gap: 8px;
-        }
+        .model-selector-bar { display: flex; align-items: center; gap: 8px; }
 
         select {
             background: var(--input-bg);
@@ -269,12 +249,7 @@ export class SmolCursorChatViewProvider implements vscode.WebviewViewProvider {
             gap: 16px;
         }
 
-        .message {
-            display: flex;
-            flex-direction: column;
-            gap: 6px;
-            max-width: 100%;
-        }
+        .message { display: flex; flex-direction: column; gap: 6px; max-width: 100%; }
 
         .message.user {
             align-self: flex-end;
@@ -318,17 +293,9 @@ export class SmolCursorChatViewProvider implements vscode.WebviewViewProvider {
             border: 1px solid rgba(255, 255, 255, 0.1);
         }
 
-        code {
-            font-family: var(--vscode-editor-font-family, 'Fira Code', monospace);
-            font-size: 12px;
-        }
+        code { font-family: var(--vscode-editor-font-family, 'Fira Code', monospace); font-size: 12px; }
 
-        .code-actions {
-            display: flex;
-            justify-content: flex-end;
-            gap: 6px;
-            margin-top: 6px;
-        }
+        .code-actions { display: flex; justify-content: flex-end; gap: 6px; margin-top: 6px; }
 
         .action-btn {
             background: rgba(255, 255, 255, 0.08);
@@ -341,10 +308,7 @@ export class SmolCursorChatViewProvider implements vscode.WebviewViewProvider {
             transition: background 0.2s;
         }
 
-        .action-btn:hover {
-            background: var(--accent-color);
-            color: white;
-        }
+        .action-btn:hover { background: var(--accent-color); color: white; }
 
         .error-banner {
             background: rgba(239, 68, 68, 0.15);
@@ -365,11 +329,7 @@ export class SmolCursorChatViewProvider implements vscode.WebviewViewProvider {
             gap: 8px;
         }
 
-        .input-bar {
-            display: flex;
-            gap: 6px;
-            position: relative;
-        }
+        .input-bar { display: flex; gap: 6px; position: relative; }
 
         textarea {
             flex: 1;
@@ -385,9 +345,7 @@ export class SmolCursorChatViewProvider implements vscode.WebviewViewProvider {
             outline: none;
         }
 
-        textarea:focus {
-            border-color: var(--accent-color);
-        }
+        textarea:focus { border-color: var(--accent-color); }
 
         .send-btn {
             background: var(--button-bg);
@@ -400,9 +358,7 @@ export class SmolCursorChatViewProvider implements vscode.WebviewViewProvider {
             transition: background 0.2s;
         }
 
-        .send-btn:hover {
-            background: var(--button-hover);
-        }
+        .send-btn:hover { background: var(--button-hover); }
 
         .context-toggle {
             display: flex;
@@ -436,12 +392,12 @@ export class SmolCursorChatViewProvider implements vscode.WebviewViewProvider {
     <div class="header">
         <div class="header-top">
             <div class="title-badge">
-                <span class="sparkle-icon">✨</span> Smol Cursor
+                <span class="sparkle-icon">🚀</span> HyperCursor
             </div>
             <div class="controls">
                 <button class="icon-btn" id="refreshBtn" title="Refresh Models">🔄</button>
                 <button class="icon-btn" id="clearBtn" title="Clear History">🗑️</button>
-                <button class="icon-btn" id="settingsBtn" title="Open Extension Settings">⚙️</button>
+                <button class="icon-btn" id="settingsBtn" title="Open Settings">⚙️</button>
             </div>
         </div>
         <div class="model-selector-bar">
@@ -453,7 +409,7 @@ export class SmolCursorChatViewProvider implements vscode.WebviewViewProvider {
 
     <div class="chat-container" id="chatContainer">
         <div class="message assistant">
-            👋 Hi! I'm <strong>Smol Cursor</strong>, connected to your local LLM. Ask me anything, or highlight code in your editor and ask for refactoring, explanations, or fixes!
+            👋 Welcome to <strong>HyperCursor</strong>! Connected to your local LLM. Ask me anything, or highlight code in your editor to edit, refactor, or explain!
         </div>
     </div>
 
@@ -463,7 +419,7 @@ export class SmolCursorChatViewProvider implements vscode.WebviewViewProvider {
             <span>Include Active Code / Selection</span>
         </label>
         <div class="input-bar">
-            <textarea id="promptInput" placeholder="Ask Smol Cursor... (Press Enter to send, Shift+Enter for newline)"></textarea>
+            <textarea id="promptInput" placeholder="Ask HyperCursor... (Enter to send, Shift+Enter for newline)"></textarea>
             <button class="send-btn" id="sendBtn">Send</button>
         </div>
     </div>
@@ -597,7 +553,7 @@ export class SmolCursorChatViewProvider implements vscode.WebviewViewProvider {
                     break;
 
                 case 'historyCleared':
-                    chatContainer.innerHTML = '<div class="message assistant">Chat history cleared. How can I help you?</div>';
+                    chatContainer.innerHTML = '<div class="message assistant">Chat history cleared. How can HyperCursor help you?</div>';
                     break;
             }
         });
@@ -607,10 +563,8 @@ export class SmolCursorChatViewProvider implements vscode.WebviewViewProvider {
         }
 
         function renderMarkdown(text) {
-            // Simple markdown formatter with code block extraction & action buttons
             let html = escapeHtml(text);
 
-            // Format code blocks ```lang ... ```
             html = html.replace(/```(\\w*)\\n([\\s\\S]*?)```/g, (match, lang, code) => {
                 const rawCode = unescapeHtml(code);
                 return \`<pre><code class="language-\${lang}">\${code}</code><div class="code-actions">
@@ -619,11 +573,8 @@ export class SmolCursorChatViewProvider implements vscode.WebviewViewProvider {
                 </div></pre>\`;
             });
 
-            // Inline code `code`
             html = html.replace(/`([^`]+)`/g, '<code>$1</code>');
-            // Bold **text**
             html = html.replace(/\\*\\*(.*?)\\*\\*/g, '<strong>$1</strong>');
-            // Newlines
             html = html.replace(/\\n/g, '<br>');
 
             return html;

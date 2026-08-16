@@ -1,8 +1,7 @@
 import * as vscode from 'vscode';
 import { LLMService, getConfig } from '../services/llmService';
 
-export class SmolCursorInlineCompletionProvider implements vscode.InlineCompletionItemProvider {
-    private debounceTimer: NodeJS.Timeout | undefined;
+export class HyperCursorInlineCompletionProvider implements vscode.InlineCompletionItemProvider {
 
     async provideInlineCompletions(
         document: vscode.TextDocument,
@@ -10,8 +9,7 @@ export class SmolCursorInlineCompletionProvider implements vscode.InlineCompleti
         context: vscode.InlineCompletionContext,
         token: vscode.CancellationToken
     ): Promise<vscode.InlineCompletionItem[] | vscode.InlineCompletionList | undefined> {
-        const config = getConfig();
-        const enableInline = vscode.workspace.getConfiguration('smolCursor').get<boolean>('enableInlineCompletions', true);
+        const enableInline = vscode.workspace.getConfiguration('hyperCursor').get<boolean>('enableInlineCompletions', true);
         if (!enableInline) {
             return undefined;
         }
@@ -21,11 +19,9 @@ export class SmolCursorInlineCompletionProvider implements vscode.InlineCompleti
         const prefixRange = new vscode.Range(new vscode.Position(startLine, 0), position);
         const prefixText = document.getText(prefixRange);
 
-        // Simple prompt for code completion
         const prompt = `// Language: ${document.languageId}\n// File: ${document.fileName.split('/').pop()}\n${prefixText}`;
 
         try {
-            // Cancel check before making request
             if (token.isCancellationRequested) {
                 return undefined;
             }
@@ -36,7 +32,6 @@ export class SmolCursorInlineCompletionProvider implements vscode.InlineCompleti
                 return undefined;
             }
 
-            // Clean up output if the model repeated prompt prefix
             let cleanedText = completionText;
             if (cleanedText.startsWith(prefixText)) {
                 cleanedText = cleanedText.slice(prefixText.length);

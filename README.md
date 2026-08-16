@@ -1,13 +1,13 @@
-# ✨ Smol Cursor - Local LLM Visual Studio Code Extension
+# 🚀 HyperCursor - Open-Source Local AI Code Assistant
 
-**Smol Cursor** is a lightweight, privacy-focused Cursor alternative VS Code extension powered entirely by your **local LLM** (Ollama, LM Studio, llama.cpp, vLLM, etc.).
+**HyperCursor** is a high-performance, 100% private Cursor alternative VS Code extension powered entirely by your **local LLMs** (Ollama, LM Studio, llama.cpp, vLLM).
 
 ---
 
 ## 🌟 Key Features
 
 1. **🤖 Local LLM Chat Panel**:
-   - Webview sidebar chat (`Smol Cursor AI Chat`).
+   - Webview sidebar chat (`HyperCursor AI Chat`).
    - Real-time streaming responses.
    - Dynamic local model selector dropdown (automatically detects models installed in Ollama / LM Studio).
    - Instant **"Insert at Cursor"** and **"Replace Selection"** buttons for generated code snippets.
@@ -31,6 +31,38 @@
 
 ---
 
+## 🎨 Train an LLM on Your Personal Codebase & Style
+
+HyperCursor comes with scripts to extract your personal code style and fine-tune a custom LLM (`hyper-personal-coder`) on your own projects!
+
+### Step 1: Extract Your Code Base into JSONL
+Run the extractor script on your local repositories:
+```bash
+python scripts/extract_codebase_dataset.py --dir /path/to/your/projects --out my_codebase_dataset.jsonl
+```
+
+### Step 2: Fine-Tune Small LLM (Kaggle or Local GPU)
+Run `scripts/train_personal_coder.py` using Unsloth (4-bit QLoRA on a 1.5B/3B model):
+```bash
+python scripts/train_personal_coder.py
+```
+This script exports `hyper-personal-coder-unsloth.Q4_K_M.gguf`.
+
+### Step 3: Serve in Ollama & HyperCursor
+1. Create a `Modelfile`:
+   ```dockerfile
+   FROM ./hyper-personal-coder-unsloth.Q4_K_M.gguf
+   PARAMETER temperature 0.2
+   SYSTEM "You are a personal coding assistant fine-tuned on the user's specific codebase patterns and style."
+   ```
+2. Register in Ollama:
+   ```bash
+   ollama create hyper-personal-coder -f Modelfile
+   ```
+3. Select `hyper-personal-coder` from HyperCursor's model dropdown in VS Code!
+
+---
+
 ## 🚀 Quick Start Guide
 
 ### Step 1: Start your Local LLM Backend
@@ -41,46 +73,44 @@
    ```bash
    ollama run qwen2.5-coder
    ```
-   *(Or `ollama run llama3.2`, `ollama run mistral`, `ollama run deepseek-r1`)*
 3. Ollama will start listening at `http://localhost:11434`.
 
 #### Option B: LM Studio / llama.cpp / vLLM
 1. Launch **LM Studio** and start the Local Inference Server at `http://localhost:1234`.
-2. Enable CORS in server settings if prompted.
 
 ---
 
 ### Step 2: Run & Test Extension in VS Code
 
-1. Open this repository (`smol-cursor`) in VS Code.
+1. Open this repository in VS Code.
 2. Ensure dependencies are installed:
    ```bash
    npm install
    ```
-3. Press **`F5`** (or go to **Run and Debug** -> click **Run Smol Cursor Extension**).
-4. A new **Extension Development Host** VS Code window will open with Smol Cursor activated!
-5. Click on the **Sparkle (✨)** icon on the left Activity Bar to open Smol Cursor AI Chat.
+3. Press **`F5`** (or go to **Run and Debug** -> click **Run HyperCursor Extension**).
+4. A new **Extension Development Host** VS Code window will open with HyperCursor activated!
+5. Click on the **Rocket (🚀)** icon on the left Activity Bar to open HyperCursor AI Chat.
 
 ---
 
 ## ⚙️ Extension Settings
 
-Access settings via VS Code Settings -> search for `Smol Cursor`:
+Access settings via VS Code Settings -> search for `HyperCursor`:
 
 | Setting | Default | Description |
 | :--- | :--- | :--- |
-| `smolCursor.provider` | `Ollama Native` | `Ollama Native` or `OpenAI Compatible (LM Studio / vLLM)` |
-| `smolCursor.baseUrl` | `http://localhost:11434` | URL of local LLM server |
-| `smolCursor.model` | `qwen2.5-coder` | Active LLM model name |
-| `smolCursor.temperature` | `0.2` | Generation temperature |
-| `smolCursor.enableInlineCompletions` | `true` | Toggle ghost text completions as you type |
+| `hyperCursor.provider` | `Ollama Native` | `Ollama Native` or `OpenAI Compatible (LM Studio / vLLM)` |
+| `hyperCursor.baseUrl` | `http://localhost:11434` | URL of local LLM server |
+| `hyperCursor.model` | `qwen2.5-coder` | Active LLM model name |
+| `hyperCursor.temperature` | `0.2` | Generation temperature |
+| `hyperCursor.enableInlineCompletions` | `true` | Toggle ghost text completions as you type |
 
 ---
 
 ## 📂 Project Structure
 
 ```
-smol-cursor/
+hyper-cursor/
 ├── src/
 │   ├── extension.ts                     # Extension activation & command registry
 │   ├── services/
@@ -91,83 +121,11 @@ smol-cursor/
 │   │   └── diffEditProvider.ts          # Ctrl+K inline prompt & context actions
 │   └── utils/
 │       └── editorUtils.ts               # Active editor context & code insertion helpers
+├── scripts/
+│   ├── extract_codebase_dataset.py     # Codebase dataset extractor
+│   ├── train_personal_coder.py          # Fine-tuning script for personal code style
+│   └── train_security_model.py          # Security LLM fine-tuning script
 ├── package.json                         # Extension manifest
 └── .vscode/
     └── launch.json                      # F5 Debug launcher configuration
 ```
-
----
-
-## 🔮 Future Roadmap & Upcoming Upgrades
-
-We are working on upgrading Smol Cursor into an **Agentic Multi-LLM System** where specialized tasks automatically route to dedicated local models:
-
-### 1. 🔀 Multi-Model Agent Router Architecture
-Instead of relying on a single global model for every request, Smol Cursor will feature a dynamic **Agent Router** (`llmRouter.ts`) that assigns specialized models and tailored system prompts based on task intent.
-
-### 2. 🛡️ Dedicated Security Vulnerability Scanner (`securityAuditor`)
-* **Task Model**: `DeepSeek-R1` / `Mistral-7B-Instruct`
-* **Features**: Automated workspace and active file security auditing for OWASP Top 10 vulnerabilities, SQL injections, hardcoded secrets, and unsafe memory access with CVE severity ratings (Low/Medium/High/Critical).
-
-### 3. 💻 Automated Terminal Error Debugger (`terminalDebugger`)
-* **Task Model**: `Qwen2.5-Coder-7B`
-* **Features**: VS Code shell listener (`onDidEndTerminalShellExecution`) that detects non-zero exit codes, parses terminal stdout/stderr logs and stack traces, and pops up instant one-click terminal fix suggestions.
-
-### 4. 🔄 Code Modernization & Deprecation Checker (`codeRefactor`)
-* **Task Model**: `Codestral` / `Qwen2.5-Coder-14B`
-* **Features**: Scans legacy code for deprecated library functions, framework patterns, and outdated API endpoints, automatically refactoring them to modern coding standards.
-
-### 5. ⚡ Dedicated Low-Latency Ghost Text Model (`inlineCompletion`)
-* **Task Model**: `Qwen2.5-Coder-1.5B` / `DeepSeek-Coder-1.5B`
-* **Features**: Separate lightweight model dedicated exclusively to sub-50ms typing ghost text completions, keeping your main model reserved for complex chat and refactoring tasks.
-
----
-
-## 🧠 Custom Security LLM Training (Kaggle Guide)
-
-You can fine-tune your own small language model (e.g. `Qwen2.5-Coder-1.5B`) specifically for **Security Vulnerability Detection & Patch Generation** on Kaggle's free T4 GPU, export it to GGUF format, and run it locally inside Ollama & Smol Cursor!
-
-### Step 1: Run Fine-Tuning Script on Kaggle
-A complete PyTorch + Unsloth QLoRA script is provided in [`scripts/train_security_model.py`](file:///home/mimo/Desktop/github/smol-cursor/scripts/train_security_model.py):
-
-```bash
-pip install unsloth trl datasets transformers torch
-python scripts/train_security_model.py
-```
-
-### Step 2: Key Training Script Logic
-The training script uses **4-bit QLoRA quantization** to train on 16GB VRAM, targets security audit dataset formats, and saves directly to GGUF:
-
-```python
-from unsloth import FastLanguageModel
-from trl import SFTTrainer
-
-# Load 1.5B parameter lightweight coder
-model, tokenizer = FastLanguageModel.from_pretrained(
-    model_name = "unsloth/Qwen2.5-Coder-1.5B-Instruct",
-    max_seq_length = 2048,
-    load_in_4bit = True,
-)
-
-# Export directly to GGUF format for Ollama!
-model.save_pretrained_gguf("smol-security-coder", tokenizer, quantization_method="q4_k_m")
-```
-
-### Step 3: Import Trained Model into Ollama
-Once Kaggle finishes training, download `smol-security-coder-unsloth.Q4_K_M.gguf` to your machine and register it with Ollama:
-
-1. Create a `Modelfile`:
-   ```dockerfile
-   FROM ./smol-security-coder-unsloth.Q4_K_M.gguf
-   PARAMETER temperature 0.1
-   SYSTEM "You are a specialized Cybersecurity LLM trained to detect code vulnerabilities and recommend secure fixes."
-   ```
-
-2. Register in Ollama:
-   ```bash
-   ollama create smol-security-coder -f Modelfile
-   ```
-
-3. Select `smol-security-coder` in Smol Cursor's model dropdown in VS Code!
-
-

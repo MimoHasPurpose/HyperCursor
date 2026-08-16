@@ -2,7 +2,7 @@
   "version": "0.2.0",
   "configurations": [
     {
-      "name": "Run Smol Cursor Extension",
+      "name": "Run HyperCursor Extension",
       "type": "extensionHost",
       "request": "launch",
       "args": [

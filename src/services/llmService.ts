@@ -14,16 +14,18 @@ export interface LLMConfig {
     model: string;
     temperature: number;
     systemPrompt: string;
+    inlineCompletionModel?: string;
 }
 
 export function getConfig(): LLMConfig {
-    const config = vscode.workspace.getConfiguration('smolCursor');
+    const config = vscode.workspace.getConfiguration('hyperCursor');
     return {
         provider: config.get<string>('provider', 'Ollama Native'),
         baseUrl: config.get<string>('baseUrl', 'http://localhost:11434').replace(/\/+$/, ''),
         model: config.get<string>('model', 'qwen2.5-coder'),
         temperature: config.get<number>('temperature', 0.2),
-        systemPrompt: config.get<string>('systemPrompt', 'You are Smol Cursor, an expert AI programming assistant.')
+        systemPrompt: config.get<string>('systemPrompt', 'You are HyperCursor, an expert AI programming assistant.'),
+        inlineCompletionModel: config.get<string>('inlineCompletionModel', '')
     };
 }
 
@@ -142,11 +144,12 @@ export class LLMService {
     static async getQuickCompletion(prompt: string, maxTokens: number = 256): Promise<string> {
         const config = getConfig();
         const isOllama = config.provider.includes('Ollama');
+        const activeModel = config.inlineCompletionModel || config.model;
 
         if (isOllama) {
             const url = `${config.baseUrl}/api/generate`;
             const payload = JSON.stringify({
-                model: config.inlineCompletionModel || config.model,
+                model: activeModel,
                 prompt,
                 stream: false,
                 options: {
@@ -160,7 +163,7 @@ export class LLMService {
         } else {
             const url = `${config.baseUrl}/v1/completions`;
             const payload = JSON.stringify({
-                model: config.inlineCompletionModel || config.model,
+                model: activeModel,
                 prompt,
                 max_tokens: maxTokens,
                 temperature: 0.1
