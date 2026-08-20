@@ -5,25 +5,59 @@ export interface ChatMessage {
     content: string;
 }
 
+export type AgentMode = 'plan' | 'code';
+
 export interface LLMConfig {
     provider: 'Ollama Native' | 'OpenAI Compatible (LM Studio / vLLM / llama.cpp)' | string;
     baseUrl: string;
     model: string;
+    planModeModel: string;
+    codeModeModel: string;
     temperature: number;
     systemPrompt: string;
+    planModeSystemPrompt: string;
+    codeModeSystemPrompt: string;
     inlineCompletionModel?: string;
 }
 
+export interface StreamChatOptions {
+    model?: string;
+    systemPrompt?: string;
+}
+
+const fetchWithTimeout = async (input: string, init: RequestInit = {}, timeoutMs = 15000): Promise<Response> => {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+        return await fetch(input, { ...init, signal: controller.signal });
+    } finally {
+        clearTimeout(timeout);
+    }
+};
+
 export function getConfig(): LLMConfig {
     const config = vscode.workspace.getConfiguration('hyperCursor');
+    const model = config.get<string>('model', 'qwen2.5-coder');
     return {
         provider: config.get<string>('provider', 'Ollama Native'),
         baseUrl: config.get<string>('baseUrl', 'http://localhost:11434').replace(/\/+$/, ''),
-        model: config.get<string>('model', 'qwen2.5-coder'),
+        model,
+        planModeModel: config.get<string>('planModeModel', '') || model,
+        codeModeModel: config.get<string>('codeModeModel', '') || model,
         temperature: config.get<number>('temperature', 0.2),
         systemPrompt: config.get<string>('systemPrompt', 'You are HyperCursor, an expert AI programming assistant.'),
+        planModeSystemPrompt: config.get<string>('planModeSystemPrompt', 'You are HyperCursor in Plan Mode. Focus on architecture, design patterns, project structure, and high-level planning.'),
+        codeModeSystemPrompt: config.get<string>('codeModeSystemPrompt', 'You are HyperCursor in Code Mode. Focus on writing clean, efficient, and correct code.'),
         inlineCompletionModel: config.get<string>('inlineCompletionModel', '')
     };
+}
+
+export function getModeRuntime(mode: AgentMode): { model: string; systemPrompt: string } {
+    const config = getConfig();
+    if (mode === 'plan') {
+        return { model: config.planModeModel, systemPrompt: config.planModeSystemPrompt };
+    }
+    return { model: config.codeModeModel, systemPrompt: config.codeModeSystemPrompt };
 }
 
 export class LLMService {
@@ -39,7 +73,7 @@ export class LLMService {
             : `${config.baseUrl}/v1/models`;
 
         try {
-            const res = await fetch(endpoint);
+            const res = await fetchWithTimeout(endpoint, {}, 5000);
             if (!res.ok) {
                 return [config.model];
             }
@@ -62,16 +96,19 @@ export class LLMService {
     static async streamChat(
         messages: ChatMessage[],
         onChunk: (chunk: string) => void,
-        onDone: () => void,
+        onDone: () => void | Promise<void>,
         onError: (err: Error) => void,
-        cancellationToken?: vscode.CancellationToken
+        cancellationToken?: vscode.CancellationToken,
+        options?: StreamChatOptions
     ): Promise<void> {
         const config = getConfig();
         const isOllama = config.provider.includes('Ollama');
+        const model = options?.model || config.model;
+        const systemPrompt = options?.systemPrompt ?? config.systemPrompt;
 
         const allMessages: ChatMessage[] = [];
-        if (config.systemPrompt) {
-            allMessages.push({ role: 'system', content: config.systemPrompt });
+        if (systemPrompt) {
+            allMessages.push({ role: 'system', content: systemPrompt });
         }
         allMessages.push(...messages);
 
@@ -86,19 +123,21 @@ export class LLMService {
 
         const payload = isOllama
             ? {
-                model: config.model,
+                model,
                 messages: allMessages,
                 stream: true,
                 options: { temperature: config.temperature }
               }
             : {
-                model: config.model,
+                model,
                 messages: allMessages,
                 temperature: config.temperature,
                 stream: true
               };
 
+        let timeout: ReturnType<typeof setTimeout> | undefined;
         try {
+            timeout = setTimeout(() => controller.abort(), 120000);
             const response = await fetch(url, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
@@ -169,7 +208,7 @@ export class LLMService {
                 }
             }
 
-            onDone();
+            await onDone();
 
         } catch (err: any) {
             if (err.name === 'AbortError') {
@@ -177,6 +216,8 @@ export class LLMService {
             } else {
                 onError(err);
             }
+        } finally {
+            if (timeout) clearTimeout(timeout);
         }
     }
 
@@ -190,7 +231,7 @@ export class LLMService {
 
         if (isOllama) {
             const url = `${config.baseUrl}/api/generate`;
-            const res = await fetch(url, {
+            const res = await fetchWithTimeout(url, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
@@ -204,11 +245,12 @@ export class LLMService {
                     }
                 })
             });
+            if (!res.ok) throw new Error(`Completion server error (${res.status})`);
             const data: any = await res.json();
             return data.response || '';
         } else {
             const url = `${config.baseUrl}/v1/completions`;
-            const res = await fetch(url, {
+            const res = await fetchWithTimeout(url, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
@@ -219,6 +261,7 @@ export class LLMService {
                     stop: ["\n"]
                 })
             });
+            if (!res.ok) throw new Error(`Completion server error (${res.status})`);
             const data: any = await res.json();
             return data.choices?.[0]?.text || '';
         }

@@ -1,9 +1,10 @@
 {
   "name": "hyper-cursor",
-  "displayName": "HyperCursor - Local AI Code Assistant (Cursor Alternative)",
-  "description": "The ultimate open-source, 100% private Cursor alternative powered by your local LLM (Ollama, LM Studio, llama.cpp, vLLM)",
+  "displayName": "HyperCursor",
+  "description": "A local-first VS Code coding assistant powered by Ollama and OpenAI-compatible local LLM servers.",
   "version": "0.2.0",
   "publisher": "hyper-cursor",
+  "license": "SEE LICENSE IN LICENSE",
   "engines": {
     "vscode": "^1.85.0"
   },
@@ -29,7 +30,7 @@
         {
           "type": "webview",
           "id": "hyperCursorView",
-          "name": "HyperCursor AI Chat"
+          "name": "Chat"
         }
       ]
     },
@@ -38,6 +39,11 @@
         "command": "hyperCursor.focusChat",
         "title": "HyperCursor: Focus Chat",
         "icon": "$(comment-discussion)"
+      },
+      {
+        "command": "hyperCursor.openFloatingChat",
+        "title": "HyperCursor: Open Floating Window",
+        "icon": "$(link-external)"
       },
       {
         "command": "hyperCursor.explainCode",
@@ -56,8 +62,36 @@
         "title": "HyperCursor: Generate Unit Tests"
       },
       {
+        "command": "hyperCursor.fetchLibraryDocs",
+        "title": "HyperCursor: Fetch Library Documentation"
+      },
+      {
+        "command": "hyperCursor.indexCodebase",
+        "title": "HyperCursor: Index Codebase"
+      },
+      {
         "command": "hyperCursor.inlineEdit",
         "title": "HyperCursor: Inline Edit Code (Cmd/Ctrl+K)"
+      },
+      {
+        "command": "hyperCursor.switchToPlanMode",
+        "title": "HyperCursor: Switch to Plan Mode"
+      },
+      {
+        "command": "hyperCursor.switchToCodeMode",
+        "title": "HyperCursor: Switch to Code Mode"
+      },
+      {
+        "command": "hyperCursor.selectFile",
+        "title": "HyperCursor: Select File for Context"
+      },
+      {
+        "command": "hyperCursor.copyTerminalOutput",
+        "title": "HyperCursor: Copy Last Terminal Output"
+      },
+      {
+        "command": "hyperCursor.viewConversations",
+        "title": "HyperCursor: View Saved Conversations"
       }
     ],
     "keybindings": [
@@ -66,6 +100,36 @@
         "key": "ctrl+k",
         "mac": "cmd+k",
         "when": "editorTextFocus"
+      },
+      {
+        "command": "hyperCursor.focusChat",
+        "key": "ctrl+shift+l",
+        "mac": "cmd+shift+l"
+      },
+      {
+        "command": "hyperCursor.openFloatingChat",
+        "key": "ctrl+alt+l",
+        "mac": "cmd+alt+l"
+      },
+      {
+        "command": "hyperCursor.switchToPlanMode",
+        "key": "ctrl+alt+p",
+        "mac": "cmd+alt+p"
+      },
+      {
+        "command": "hyperCursor.switchToCodeMode",
+        "key": "ctrl+alt+c",
+        "mac": "cmd+alt+c"
+      },
+      {
+        "command": "hyperCursor.selectFile",
+        "key": "ctrl+alt+f",
+        "mac": "cmd+alt+f"
+      },
+      {
+        "command": "hyperCursor.viewConversations",
+        "key": "ctrl+alt+h",
+        "mac": "cmd+alt+h"
       }
     ],
     "menus": {
@@ -110,6 +174,16 @@
           "default": "qwen2.5-coder",
           "description": "Model name to use for chat and code tasks (e.g. qwen2.5-coder, llama3.2, mistral, deepseek-r1, hyper-personal-coder)."
         },
+        "hyperCursor.planModeModel": {
+          "type": "string",
+          "default": "qwen2.5-coder",
+          "description": "Model name to use for Plan Mode (planning and architecture discussions)."
+        },
+        "hyperCursor.codeModeModel": {
+          "type": "string",
+          "default": "qwen2.5-coder",
+          "description": "Model name to use for Code Mode (actual code generation and editing)."
+        },
         "hyperCursor.temperature": {
           "type": "number",
           "default": 0.2,
@@ -129,6 +203,21 @@
           "type": "string",
           "default": "You are HyperCursor, an expert AI programming assistant. You write clean, correct, efficient code and provide concise explanations.",
           "description": "System prompt sent to the LLM."
+        },
+        "hyperCursor.planModeSystemPrompt": {
+          "type": "string",
+          "default": "You are HyperCursor in Plan Mode. Focus on architecture, design patterns, project structure, and high-level planning. Provide strategic guidance and break down complex problems.",
+          "description": "System prompt for Plan Mode."
+        },
+        "hyperCursor.codeModeSystemPrompt": {
+          "type": "string",
+          "default": "You are HyperCursor in Code Mode. Focus on writing clean, efficient, and correct code. Provide complete implementations. When editing a granted file, output the full file in a markdown fence whose language is the workspace-relative path.",
+          "description": "System prompt for Code Mode."
+        },
+        "hyperCursor.saveConversations": {
+          "type": "boolean",
+          "default": true,
+          "description": "Automatically save conversation history to .hypercursor/conversations/ directory."
         }
       }
     }

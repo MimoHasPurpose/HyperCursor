@@ -1,4 +1,5 @@
 import * as vscode from 'vscode';
+import * as path from 'path';
 
 export interface EditorContext {
     filename: string;
@@ -16,6 +17,7 @@ export function getActiveEditorContext(): EditorContext | null {
     }
 
     const document = editor.document;
+    const workspaceFolder = vscode.workspace.getWorkspaceFolder(document.uri);
     const selection = editor.selection;
     const selectedText = document.getText(selection);
     const fullCode = document.getText();
@@ -23,7 +25,9 @@ export function getActiveEditorContext(): EditorContext | null {
     const cursorColumn = selection.active.character;
 
     return {
-        filename: document.fileName.split('/').pop() || document.fileName,
+        filename: workspaceFolder
+            ? path.relative(workspaceFolder.uri.fsPath, document.uri.fsPath).replace(/\\/g, '/')
+            : document.fileName,
         languageId: document.languageId,
         selectedText,
         fullCode,
@@ -32,26 +36,24 @@ export function getActiveEditorContext(): EditorContext | null {
     };
 }
 
-export function replaceSelection(text: string): boolean {
+export async function replaceSelection(text: string): Promise<boolean> {
     const editor = vscode.window.activeTextEditor;
     if (!editor) {
         return false;
     }
 
-    editor.edit(editBuilder => {
+    return editor.edit(editBuilder => {
         editBuilder.replace(editor.selection, text);
     });
-    return true;
 }
 
-export function insertAtCursor(text: string): boolean {
+export async function insertAtCursor(text: string): Promise<boolean> {
     const editor = vscode.window.activeTextEditor;
     if (!editor) {
         return false;
     }
 
-    editor.edit(editBuilder => {
+    return editor.edit(editBuilder => {
         editBuilder.insert(editor.selection.active, text);
     });
-    return true;
 }

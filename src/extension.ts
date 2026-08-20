@@ -3,14 +3,19 @@ import { HyperCursorChatViewProvider } from './providers/chatViewProvider';
 import { HyperCursorInlineCompletionProvider } from './providers/inlineCompletionProvider';
 import { DiffEditProvider } from './providers/diffEditProvider';
 import { getConfig } from './services/llmService';
+import { ConversationManager } from './services/conversationManager';
+import { LibraryDocsService } from './services/libraryDocsService';
+import { CodebaseIndexService } from './services/codebaseIndexService';
 
 let statusBarItem: vscode.StatusBarItem;
+let chatProvider: HyperCursorChatViewProvider;
 
 export function activate(context: vscode.ExtensionContext) {
     console.log('HyperCursor extension activated');
 
-    // 1. Register Webview Chat View Provider
-    const chatProvider = new HyperCursorChatViewProvider(context.extensionUri);
+    ConversationManager.initialize();
+
+    chatProvider = new HyperCursorChatViewProvider(context.extensionUri);
     context.subscriptions.push(
         vscode.window.registerWebviewViewProvider(
             HyperCursorChatViewProvider.viewType,
@@ -18,7 +23,6 @@ export function activate(context: vscode.ExtensionContext) {
         )
     );
 
-    // 2. Register Inline Ghost Text Completion Provider
     const inlineCompletionProvider = new HyperCursorInlineCompletionProvider();
     context.subscriptions.push(
         vscode.languages.registerInlineCompletionItemProvider(
@@ -27,10 +31,12 @@ export function activate(context: vscode.ExtensionContext) {
         )
     );
 
-    // 3. Register Commands
     context.subscriptions.push(
         vscode.commands.registerCommand('hyperCursor.focusChat', () => {
             vscode.commands.executeCommand('hyperCursorView.focus');
+        }),
+        vscode.commands.registerCommand('hyperCursor.openFloatingChat', () => {
+            chatProvider.openFloatingWindow();
         }),
         vscode.commands.registerCommand('hyperCursor.inlineEdit', () => {
             DiffEditProvider.handleInlineEdit(chatProvider);
@@ -46,17 +52,37 @@ export function activate(context: vscode.ExtensionContext) {
         }),
         vscode.commands.registerCommand('hyperCursor.generateTests', () => {
             DiffEditProvider.handleGenerateTests(chatProvider);
+        }),
+        vscode.commands.registerCommand('hyperCursor.fetchLibraryDocs', () => {
+            LibraryDocsService.summarizeForActiveFile((prompt) => chatProvider.handleExternalPrompt(prompt, true));
+        }),
+        vscode.commands.registerCommand('hyperCursor.indexCodebase', async () => {
+            const count = await CodebaseIndexService.rebuild();
+            vscode.window.showInformationMessage(`HyperCursor indexed ${count} files in this workspace.`);
+        }),
+        vscode.commands.registerCommand('hyperCursor.switchToPlanMode', () => {
+            chatProvider.setMode('plan');
+        }),
+        vscode.commands.registerCommand('hyperCursor.switchToCodeMode', () => {
+            chatProvider.setMode('code');
+        }),
+        vscode.commands.registerCommand('hyperCursor.selectFile', () => {
+            chatProvider.attachFileByName();
+        }),
+        vscode.commands.registerCommand('hyperCursor.copyTerminalOutput', () => {
+            chatProvider.copyLastTerminalOutput();
+        }),
+        vscode.commands.registerCommand('hyperCursor.viewConversations', () => {
+            chatProvider.viewConversations();
         })
     );
 
-    // 4. Create Status Bar Item
     statusBarItem = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Right, 100);
-    statusBarItem.command = 'hyperCursor.focusChat';
+    statusBarItem.command = 'hyperCursor.openFloatingChat';
     updateStatusBar();
     statusBarItem.show();
     context.subscriptions.push(statusBarItem);
 
-    // 5. Listen to Configuration Changes
     context.subscriptions.push(
         vscode.workspace.onDidChangeConfiguration((e: vscode.ConfigurationChangeEvent) => {
             if (e.affectsConfiguration('hyperCursor')) {
@@ -68,8 +94,8 @@ export function activate(context: vscode.ExtensionContext) {
 
 function updateStatusBar() {
     const config = getConfig();
-    statusBarItem.text = `$(sparkle) HyperCursor (${config.model})`;
-    statusBarItem.tooltip = `Provider: ${config.provider} | URL: ${config.baseUrl} | Model: ${config.model}`;
+    statusBarItem.text = `$(sparkle) HyperCursor`;
+    statusBarItem.tooltip = `Click to open floating chat\nProvider: ${config.provider}\nPlan: ${config.planModeModel}\nCode: ${config.codeModeModel}`;
 }
 
 export function deactivate() {}

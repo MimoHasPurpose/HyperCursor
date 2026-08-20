@@ -1,205 +1,125 @@
-Ran command: `git push origin main`
-Ran command: `clear`
+# HyperCursor: Multi-Model Routing Plan
 
-To support **multiple LLMs**, where each model is specialized for a specific task (such as **security vulnerability scanning**, **bug hunting**, **terminal error resolution**, or **code updating**), you implement a **Multi-Model Agent Router** architecture.
+This document describes a future multi-model routing system for HyperCursor. It is a design proposal, not a list of features that are already implemented.
 
-Instead of routing every request to a single model, your extension dynamically routes prompts to specialized models with domain-tailored system prompts.
+## Goal
 
----
+Use different local models for different tasks:
 
-## 🏗️ Multi-LLM Architecture Overview
+- General chat and planning
+- Security review
+- Terminal and build-error diagnosis
+- Refactoring and code updates
+- Fast inline completions
 
+Routing should remain compatible with Ollama and OpenAI-compatible local servers.
+
+## Current architecture
+
+HyperCursor currently has:
+
+- `LLMService` for Ollama and OpenAI-compatible requests
+- Plan and Code modes with separate models and prompts
+- A dedicated inline-completion model option
+- Streaming chat responses
+- File attachments and active-editor context
+- Inline editing and code actions
+
+The existing mode-specific model selection is the first stage of routing. A task router can be added without replacing the current chat provider.
+
+## Proposed task types
+
+```ts
+export type TaskType =
+    | 'generalChat'
+    | 'securityAudit'
+    | 'terminalDebug'
+    | 'refactor'
+    | 'inlineCompletion';
 ```
-                          ┌───────────────────────────┐
-                          │   VS Code User Actions    │
-                          └─────────────┬─────────────┘
-                                        │
-                                        ▼
-                          ┌───────────────────────────┐
-                          │    LLM Agent Router       │
-                          └─────────────┬─────────────┘
-                                        │
-     ┌──────────────────┬───────────────┼───────────────┬──────────────────┐
-     │                  │               │               │                  │
-     ▼                  ▼               ▼               ▼                  ▼
-┌──────────────┐ ┌──────────────┐ ┌─────────────┐ ┌──────────────┐ ┌────────────────┐
-│ Security     │ │ Terminal     │ │ Refactor /  │ │ Inline       │ │ General Chat   │
-│ Auditor      │ │ Debugger     │ │ Bug Hunter  │ │ Completion   │ │ Model          │
-├──────────────┤ ├──────────────┤ ├─────────────┤ ├──────────────┤ ├────────────────┤
-│ DeepSeek-R1  │ │ Qwen2.5-Coder│ │ Codestral   │ │ Qwen2.5-1.5B │ │ Llama-3.2-3B   │
-└──────────────┘ └──────────────┘ └─────────────┘ └──────────────┘ └────────────────┘
-```
 
----
+Each task type should have a model setting and a focused system prompt. If a task-specific model is not configured, the router should fall back to the active Code model.
 
-## 🛠️ Step-by-Step Implementation Guide
+## Proposed settings
 
-### Step 1: Update Settings Matrix in `package.json`
+Add these settings under the existing `hyperCursor` configuration namespace:
 
-Define distinct configuration settings for each specialized LLM role in `package.json`:
+| Setting | Example default | Purpose |
+| --- | --- | --- |
+| `hyperCursor.securityModel` | `deepseek-r1` | Security reviews and vulnerability analysis |
+| `hyperCursor.terminalModel` | `qwen2.5-coder` | Build, test, and shell error diagnosis |
+| `hyperCursor.refactorModel` | `qwen2.5-coder` | Refactoring and migration tasks |
+| `hyperCursor.inlineCompletionModel` | Empty | Optional fast model for ghost text |
 
-```json
-"smolCursor.models.generalChat": {
-  "type": "string",
-  "default": "qwen2.5-coder",
-  "description": "LLM for general conversation and Q&A."
-},
-"smolCursor.models.securityAuditor": {
-  "type": "string",
-  "default": "deepseek-r1",
-  "description": "LLM specialized in security auditing, vulnerability detection, and OWASP top 10."
-},
-"smolCursor.models.terminalDebugger": {
-  "type": "string",
-  "default": "qwen2.5-coder",
-  "description": "LLM specialized in parsing CLI output, stack traces, and terminal errors."
-},
-"smolCursor.models.codeRefactor": {
-  "type": "string",
-  "default": "codestral",
-  "description": "LLM specialized in deep code refactoring and architecture updates."
-},
-"smolCursor.models.inlineCompletion": {
-  "type": "string",
-  "default": "qwen2.5-coder:1.5b",
-  "description": "Ultra-fast, lightweight LLM for real-time ghost text typing completions."
+The router should log the selected task and model to the existing debug output channel, without logging source code or secrets.
+
+## Proposed router interface
+
+```ts
+export interface RoutedTask {
+    type: TaskType;
+    prompt: string;
+    model: string;
+    systemPrompt: string;
 }
-```
-
----
-
-### Step 2: Build the Agent Router (`src/services/llmRouter.ts`)
-
-Create an **Agent Router** that selects the right model and system prompt based on the task:
-
-```typescript
-import * as vscode from 'vscode';
-import { LLMService, ChatMessage } from './llmService';
-
-export enum TaskType {
-    GeneralChat = 'generalChat',
-    SecurityAudit = 'securityAuditor',
-    TerminalError = 'terminalDebugger',
-    CodeRefactor = 'codeRefactor',
-    InlineCompletion = 'inlineCompletion'
-}
-
-const SYSTEM_PROMPTS: Record<TaskType, string> = {
-    [TaskType.GeneralChat]: 
-        "You are Smol Cursor, a helpful coding assistant.",
-    
-    [TaskType.SecurityAudit]: 
-        "You are a Senior Cybersecurity Auditor & Penetration Tester. Analyze code strictly for security vulnerabilities (SQL injection, XSS, buffer overflows, insecure secrets, bad crypto, OWASP Top 10). Highlight exact CVE risk levels (Low/Medium/High/Critical) and supply secure patches.",
-
-    [TaskType.TerminalError]: 
-        "You are an expert DevOps and CLI Debugging Specialist. Analyze terminal error logs, compiler outputs, and stack traces. Provide the exact command or code fix needed to resolve the crash.",
-
-    [TaskType.CodeRefactor]: 
-        "You are a Principal Software Architect. Refactor code for optimal performance, memory efficiency, clean architecture, and modern language features.",
-
-    [TaskType.InlineCompletion]: 
-        "Complete the code snippet concisely."
-};
 
 export class LLMRouter {
-
-    public static getModelForTask(task: TaskType): string {
-        const config = vscode.workspace.getConfiguration('smolCursor.models');
-        const defaultModel = vscode.workspace.getConfiguration('smolCursor').get<string>('model', 'qwen2.5-coder');
-        return config.get<string>(task, defaultModel);
-    }
-
-    public static async executeTask(
-        task: TaskType,
-        userPrompt: string,
-        onChunk: (chunk: string) => void,
-        onDone: () => void,
-        onError: (err: Error) => void
-    ) {
-        const targetModel = this.getModelForTask(task);
-        const systemPrompt = SYSTEM_PROMPTS[task];
-
-        const messages: ChatMessage[] = [
-            { role: 'system', content: systemPrompt },
-            { role: 'user', content: userPrompt }
-        ];
-
-        console.log(`[LLM Router] Routing task '${task}' to model '${targetModel}'`);
-
-        // Execute via LLMService using targetModel
-        await LLMService.streamChatWithModel(
-            targetModel,
-            messages,
-            onChunk,
-            onDone,
-            onError
-        );
+    static createTask(type: TaskType, prompt: string): RoutedTask {
+        // Resolve the configured model and task-specific system prompt.
+        // Fall back to the active Code model when necessary.
+        throw new Error('Not implemented');
     }
 }
 ```
 
----
+The router should remain a small policy layer. Request streaming, cancellation, retries, and provider-specific HTTP behavior should continue to live in `LLMService`.
 
-### Step 3: Implement Specialized Workflows
+## Workflows
 
-#### 🔒 Workflow 1: Security Vulnerability Scanner
-Create a command `smolCursor.scanSecurity` that scans the current active file:
+### Security review
 
-```typescript
-vscode.commands.registerCommand('smolCursor.scanSecurity', async () => {
-    const editor = vscode.window.activeTextEditor;
-    if (!editor) return;
+Add a command that sends the selected code or active file to a security-focused model. The response should identify:
 
-    const code = editor.document.getText();
-    const prompt = `Audit the following ${editor.document.languageId} code for security flaws:\n\n\`\`\`${editor.document.languageId}\n${code}\n\`\`\``;
+1. The vulnerable code and its location
+2. The vulnerability category and severity
+3. Why the vulnerability exists
+4. A safe remediation
+5. Tests that prevent regression
 
-    // Focus chat sidebar and route to Security LLM
-    vscode.commands.executeCommand('smolCursorView.focus');
-    chatProvider.handleExternalTask(TaskType.SecurityAudit, prompt);
-});
-```
+The command must not automatically apply a security patch. It should show the proposed change for review first.
 
-#### 💻 Workflow 2: Automated Terminal Error Debugger
-Listen to terminal executions in VS Code. When a command fails with a non-zero exit code, capture the terminal output and route it to the **Terminal Debugger Model**:
+### Terminal and build-error diagnosis
 
-```typescript
-vscode.window.onDidEndTerminalShellExecution(async (event) => {
-    if (event.exitCode && event.exitCode !== 0) {
-        const choice = await vscode.window.showErrorMessage(
-            `Terminal command failed with exit code ${event.exitCode}`,
-            'Ask Smol Cursor to Fix'
-        );
+When a task fails, let the user send terminal output to HyperCursor. The first version should use explicit user selection or pasted output rather than attempting to read arbitrary terminal buffers.
 
-        if (choice === 'Ask Smol Cursor to Fix') {
-            // Read terminal buffer output
-            const errorLog = await getTerminalOutput(event); 
-            const prompt = `Command failed with exit code ${event.exitCode}.\nTerminal Log:\n\`\`\`\n${errorLog}\n\`\`\``;
+Any future automatic terminal integration must:
 
-            chatProvider.handleExternalTask(TaskType.TerminalError, prompt);
-        }
-    }
-});
-```
+- Ask before running commands
+- Display the exact command and working directory
+- Never expose environment variables or secrets to the model
+- Allow commands to be denied or cancelled
 
-#### 🔄 Workflow 3: Code Update & Deprecation Checker
-Route code comparison prompts to a model specialized in framework updates (e.g., updating React class components to Hooks, or Python 2 to Python 3, or updating deprecated APIs):
+### Refactoring and migration
 
-```typescript
-const prompt = `Review this code for deprecated API calls and update it to the latest 2026 standards:\n\`\`\`\n${selectedCode}\n\`\`\``;
-LLMRouter.executeTask(TaskType.CodeRefactor, prompt, ...);
-```
+Use the refactoring model for selected code, deprecated API checks, and framework migrations. Changes should be returned as a reviewable diff or a complete file only when the file has been explicitly granted.
 
----
+### Inline completion
 
-### 💡 Recommended Local Models per Task
+Keep inline completions on a smaller, faster model. The prompt should contain only the minimum surrounding code needed for the completion, and requests should be cancelled when the document changes.
 
-| Task / Use Case | Recommended Local Model | Why? |
-| :--- | :--- | :--- |
-| **Security Scanning** | `deepseek-r1` or `mistral-7b-instruct` | Strong reasoning capabilities to detect subtle exploit logic. |
-| **Terminal Error Debugging** | `qwen2.5-coder:7b` | Excellent at parsing stack traces and shell output. |
-| **Fast Ghost Text Completion** | `qwen2.5-coder:1.5b` or `deepseek-coder:1.5b` | Ultra-low latency (<50ms generation time). |
-| **Code Refactoring & Updates** | `codestral` or `qwen2.5-coder:14b` | Great understanding of design patterns and modern APIs. |
+## Security and privacy requirements
 
----
+- Keep all requests local unless the user explicitly configures a remote endpoint.
+- Do not send ungranted files.
+- Redact likely secrets before sending logs or configuration files.
+- Require confirmation before file writes or command execution.
+- Keep task routing and model selection visible in settings or the status bar.
 
-### Would you like me to apply this Multi-LLM Router architecture directly into your `smol-cursor` repository now?
+## Implementation order
+
+1. Add task types and model settings.
+2. Add `LLMRouter` as a thin layer over `LLMService`.
+3. Route the existing context-menu commands.
+4. Add an explicit terminal-error workflow.
+5. Add tests for fallback models, cancellation, and prompt construction.
+6. Add reviewable diffs before enabling automatic file application.

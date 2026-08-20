@@ -1,116 +1,172 @@
 # HyperCursor
 
-A lightweight VS Code extension that connects your editor to a local LLM server (Ollama, LM Studio, llama.cpp, vLLM) as an open-source Cursor alternative.
+HyperCursor is a VS Code extension for working with local language models. It connects to Ollama or an OpenAI-compatible local server such as LM Studio, llama.cpp, or vLLM.
 
 ## Features
 
-- **Sidebar Chat**: Interactive Webview chat panel with real-time streaming, model selection, and code snippet insertion.
-- **Inline Completions**: Ghost text autocompletion as you type using fast local models.
-- **Inline Edit (`Ctrl+K` / `Cmd+K`)**: Transform or generate code in-place from custom prompts.
-- **Context Menu Actions**: Quick commands to explain, refactor, debug, or generate unit tests for selected code.
-- **Custom Model Training**: Python scripts to extract your codebase into JSONL datasets and fine-tune small LLMs on Kaggle.
+### Chat and context
+
+- Streaming chat responses in a VS Code sidebar or editor panel
+- FIFO message queue: send follow-up prompts while a response is generating; queued prompts run automatically in order
+- Remove individual queued prompts or clear the whole queue
+- Plan Mode and Code Mode, each with its own model and system prompt
+- Model discovery from the configured local server
+- Model selection directly in the chat composer
+- Active-editor context, including the current selection or file
+- Explicit file access through the `+` button or `@filename` mentions
+- Copy the last VS Code terminal command output into the chat composer
+- Removable attached-file chips
+- Persistent project instructions from supported files:
+  - `AGENTS.md`
+  - `CLAUDE.md`
+  - `GEMINI.md`
+  - `.cursorrules`
+  - `.cursor/rules/index.mdc`
+  - `.codex/instructions.md`
+  - `.kiro/steering/*.md`
+
+### Code actions
+
+- Inline edit with `Ctrl+K` on Windows/Linux or `Cmd+K` on macOS
+- Explain selected code
+- Refactor selected code
+- Fix and debug selected code
+- Generate unit tests
+- Insert generated code at the cursor
+- Replace the current selection
+- Apply complete generated files after access has been granted
+
+File writes are protected by two checks: the target must be inside the current workspace, and the file must already be granted to HyperCursor. The permission menu controls whether an edit requires confirmation.
+
+### Local project intelligence
+
+- Codebase indexing for text and source files
+- Automatic relevant-file snippets added to prompts
+- Manual rebuild through `HyperCursor: Index Codebase`
+- Ignored folders include `.git`, `.hypercursor`, `node_modules`, `dist`, `build`, virtual environments, and coverage output
+- Files are indexed in memory and are not uploaded or written as an index database
+
+### Documentation lookup
+
+`HyperCursor: Fetch Library Documentation` detects a library in the active file and can summarize official documentation through the selected model.
+
+Supported libraries:
+
+- NumPy
+- Pandas
+- React
+
+Documentation is fetched only from an allowlisted official documentation URL and is size-limited before being sent to the model.
+
+### Inline completions
+
+Ghost-text completions use the configured inline-completion model, or the main model when no separate model is configured. The completion request includes a limited amount of code before the cursor.
+
+### Local conversation history
+
+When `hyperCursor.saveConversations` is enabled, conversations are saved inside the opened project:
+
+```text
+your-project/.hypercursor/conversations/*.md
+```
+
+New conversations use readable Markdown with metadata, user messages, and assistant responses. Older JSON conversation files remain readable for compatibility.
 
 ## Requirements
 
-- VS Code 1.85.0+
-- Node.js 18+ and `npm`
-- A local LLM runner: [Ollama](https://ollama.com) or [LM Studio](https://lmstudio.ai)
+- VS Code 1.85 or later
+- Node.js 18 or later
+- Ollama or an OpenAI-compatible local inference server
 
-## Setup
+## Development setup
 
-### Development / Extension Host
-
-1. Clone the repository and install dependencies:
-   ```bash
-   git clone https://github.com/MimoHasPurpose/smol-cursor.git
-   cd smol-cursor
-   npm install
-   ```
-
-2. Compile the TypeScript source:
-   ```bash
-   npm run compile
-   ```
-
-3. Press `F5` in VS Code to launch the Extension Development Host.
-
-### Building `.vsix` for VS Code
-
-To install the extension globally in VS Code:
+Run these commands from the directory containing this README and `package.json`:
 
 ```bash
-npm install -g @vscode/vsce
-npx @vscode/vsce package --no-dependencies
-code --install-extension hyper-cursor-0.2.0.vsix
+npm install
+npm run typecheck
+npm run compile
 ```
 
-## Local LLM Setup
+Press `F5` in VS Code to launch an Extension Development Host.
 
-### Ollama (Recommended)
+For continuous compilation:
 
-Start Ollama and pull a coding model:
+```bash
+npm run watch
+```
+
+## Local model setup
+
+### Ollama
 
 ```bash
 ollama run qwen2.5-coder
 ```
 
-Ollama runs at `http://localhost:11434` by default.
+The default Ollama endpoint is `http://localhost:11434`.
 
-### LM Studio / OpenAI-Compatible Servers
+### LM Studio and other OpenAI-compatible servers
 
-Start the local inference server in LM Studio (default: `http://localhost:1234/v1`). Update `hyperCursor.provider` and `hyperCursor.baseUrl` in VS Code settings.
+Start the local server, then configure the provider and base URL in VS Code settings. A common LM Studio endpoint is:
 
-## Training Custom Models
-
-The `scripts/` directory contains helper scripts for fine-tuning small LLMs on Kaggle GPUs:
-
-1. **Extract Codebase Dataset**:
-   ```bash
-   python scripts/extract_codebase_dataset.py --dir /path/to/codebase --out my_codebase_dataset.jsonl
-   ```
-2. **Train Personal Coder**: Fine-tunes `Qwen2.5-Coder-1.5B` on your dataset using Unsloth (4-bit QLoRA) and exports a GGUF model:
-   ```bash
-   python scripts/train_personal_coder.py
-   ```
-3. **Train Security Model**: Fine-tunes a small model on vulnerability detection and patch generation:
-   ```bash
-   python scripts/train_security_model.py
-   ```
-
-Import the generated GGUF file into Ollama with a `Modelfile`:
-
-```dockerfile
-FROM ./hyper-personal-coder-unsloth.Q4_K_M.gguf
-PARAMETER temperature 0.2
-SYSTEM "You are a personal coding assistant."
-```
-
-```bash
-ollama create hyper-personal-coder -f Modelfile
+```text
+http://localhost:1234/v1
 ```
 
 ## Settings
 
-| Setting | Default | Description |
-| :--- | :--- | :--- |
-| `hyperCursor.provider` | `Ollama Native` | `Ollama Native` or `OpenAI Compatible` |
-| `hyperCursor.baseUrl` | `http://localhost:11434` | Local LLM server URL |
-| `hyperCursor.model` | `qwen2.5-coder` | Target LLM model name |
-| `hyperCursor.temperature` | `0.2` | Generation temperature |
-| `hyperCursor.enableInlineCompletions` | `true` | Enable inline ghost text completion |
-| `hyperCursor.inlineCompletionModel` | `""` | Optional model dedicated for inline completions |
-| `hyperCursor.systemPrompt` | `"You are HyperCursor..."` | System prompt sent to LLM |
+| Setting | Default | Purpose |
+| --- | --- | --- |
+| `hyperCursor.provider` | `Ollama Native` | Select Ollama or OpenAI-compatible API format |
+| `hyperCursor.baseUrl` | `http://localhost:11434` | Local model server URL |
+| `hyperCursor.model` | `qwen2.5-coder` | Fallback model |
+| `hyperCursor.planModeModel` | `qwen2.5-coder` | Model used in Plan Mode |
+| `hyperCursor.codeModeModel` | `qwen2.5-coder` | Model used in Code Mode |
+| `hyperCursor.inlineCompletionModel` | Empty | Optional faster model for completions |
+| `hyperCursor.temperature` | `0.2` | Sampling temperature |
+| `hyperCursor.enableInlineCompletions` | `true` | Enable ghost-text completions |
+| `hyperCursor.saveConversations` | `true` | Save conversations as Markdown in the workspace |
+| `hyperCursor.systemPrompt` | Built-in assistant prompt | General system prompt |
+| `hyperCursor.planModeSystemPrompt` | Built-in planning prompt | Plan Mode system prompt |
+| `hyperCursor.codeModeSystemPrompt` | Built-in coding prompt | Code Mode system prompt |
 
-## Commands & Shortcuts
+## Commands
 
-| Command | Shortcut | Action |
-| :--- | :--- | :--- |
-| `HyperCursor: Focus Chat` | — | Focus sidebar chat |
-| `HyperCursor: Inline Edit Code` | `Ctrl+K` / `Cmd+K` | Open inline prompt box |
-| `HyperCursor: Explain Selected Code` | Context Menu | Explain selection |
-| `HyperCursor: Refactor Selected Code` | Context Menu | Refactor selection |
-| `HyperCursor: Fix / Debug Selected Code` | Context Menu | Debug selection |
-| `HyperCursor: Generate Unit Tests` | Context Menu | Generate unit tests |
+| Command | Shortcut or location | Purpose |
+| --- | --- | --- |
+| `HyperCursor: Focus Chat` | `Ctrl+Shift+L` / `Cmd+Shift+L` | Focus the chat view |
+| `HyperCursor: Open Floating Window` | `Ctrl+Alt+L` / `Cmd+Alt+L` | Open the chat in an editor panel |
+| `HyperCursor: Inline Edit Code` | `Ctrl+K` / `Cmd+K` | Ask for an inline edit or generation |
+| `HyperCursor: Switch to Plan Mode` | `Ctrl+Alt+P` / `Cmd+Alt+P` | Switch planning model and prompt |
+| `HyperCursor: Switch to Code Mode` | `Ctrl+Alt+C` / `Cmd+Alt+C` | Switch coding model and prompt |
+| `HyperCursor: Select File for Context` | `Ctrl+Alt+F` / `Cmd+Alt+F` | Grant a file by name or path |
+| `HyperCursor: View Saved Conversations` | `Ctrl+Alt+H` / `Cmd+Alt+H` | Load a local conversation |
+| `HyperCursor: Explain Selected Code` | Editor context menu | Explain the selection |
+| `HyperCursor: Refactor Selected Code` | Editor context menu | Refactor the selection |
+| `HyperCursor: Fix / Debug Selected Code` | Editor context menu | Analyze and fix problems |
+| `HyperCursor: Generate Unit Tests` | Editor context menu | Generate tests |
+| `HyperCursor: Fetch Library Documentation` | Command Palette | Fetch and summarize official docs |
+| `HyperCursor: Index Codebase` | Command Palette | Rebuild the local code index |
+
+## Build a VSIX
+
+```bash
+npm install
+npm run typecheck
+npm run package
+npx @vscode/vsce package --no-dependencies
+```
+
+Install the generated package locally with:
+
+```bash
+code --install-extension hyper-cursor-0.2.0.vsix
+```
+
+## Privacy and limitations
+
+HyperCursor sends context to the endpoint configured in `hyperCursor.baseUrl`. With a local endpoint, requests stay on your machine. The extension does not currently provide terminal execution, MCP integrations, cloud synchronization, or a voice-dictation UI.
 
 ## License
 
