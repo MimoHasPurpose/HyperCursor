@@ -622,7 +622,14 @@ export function getChatHtml(layout: 'sidebar' | 'panel', logoUri: string): strin
         .composer { position: relative; height: 108px; min-height: 108px; margin: 0 6px 8px; padding: 9px 12px 7px; background: #171819; border: 1px solid #3a3b3c; border-radius: 24px; overflow: visible; }
         textarea { height: 44px; padding: 2px 6px 6px; background: transparent; border: 0; color: #d4d4d4; font-size: 16px; }
         textarea::placeholder { color: #5f6061; }
-        .composer-bar { min-height: 30px; gap: 8px; }
+        .composer-bar {
+            display: grid;
+            grid-template-columns: 30px 30px 30px minmax(0, 1fr) 34px;
+            align-items: center;
+            min-width: 0;
+            min-height: 30px;
+            gap: 8px;
+        }
         .ghost { width: 30px; height: 30px; padding: 0; border: 0; background: transparent; color: #a8a8a8; font-size: 0; }
         .ghost::before { content: "+"; font-size: 28px; font-weight: 200; line-height: 25px; }
         .ghost:hover { background: #242526; color: #e0e0e0; }
@@ -641,18 +648,23 @@ export function getChatHtml(layout: 'sidebar' | 'panel', logoUri: string): strin
         .permission-option small { display: block; margin-top: 1px; color: #969696; font-size: 10px; line-height: 1.25; }
         .permission-option.selected::after { content: "✓"; color: #bdbdbd; font-size: 16px; }
         .permission-option.full strong, .permission-option.full small { color: #d1a900; }
-        .permission-wrap .context-toggle { width: 30px; }
+        .permission-wrap .context-toggle { width: 30px; padding: 0; border: 0; background: transparent; color: #858585; }
         .permission-wrap .context-toggle::before { display: none; }
         .permission-wrap .context-toggle span { display: none; }
-        .permission-wrap .context-toggle::after { content: "\\270b"; font-size: 17px; }
+        .permission-wrap .context-toggle::after { display: none; }
+        .permission-icon { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+        .permission-wrap .context-toggle .permission-icon { display: block; }
+        .permission-option > .permission-symbol { display: grid; place-items: center; font-size: inherit; color: #aaa; }
+        .permission-option > .permission-symbol::after { content: none; }
+        .permission-option > .permission-symbol .permission-icon { width: 16px; height: 16px; }
         .permission-option > span:first-child { font-size: 0; }
         .permission-option > span:first-child::after { font-size: 14px; }
         .permission-option:nth-child(1) > span:first-child::after { content: "\\270b"; }
         .permission-option:nth-child(2) > span:first-child::after { content: "\\2713"; }
         .permission-option:nth-child(3) > span:first-child::after { content: "\\26a0"; }
         .active-file-toggle { display: none; }
-        .model-picker { position: relative; margin-left: auto; }
-        .composer-model { width: 130px; height: 30px; padding: 0 6px; border: 0; background: #171819; color: #b8b8b8; font-size: 12px; text-align: left; cursor: pointer; }
+        .model-picker { position: relative; min-width: 0; }
+        .composer-model { width: 100%; height: 30px; padding: 0 6px; overflow: hidden; border: 0; background: #171819; color: #b8b8b8; font-size: 12px; text-align: left; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
         .model-menu { display: none; position: absolute; right: 0; bottom: 36px; width: 210px; max-height: 220px; overflow-y: auto; padding: 4px; background: #202122; border: 1px solid #414243; border-radius: 5px; box-shadow: 0 8px 24px rgba(0,0,0,.4); z-index: 11; }
         .model-menu.open { display: block; }
         .model-option { display: block; width: 100%; padding: 8px 9px; border: 0; border-radius: 3px; background: transparent; color: #d0d0d0; text-align: left; cursor: pointer; }
@@ -723,10 +735,12 @@ export function getChatHtml(layout: 'sidebar' | 'panel', logoUri: string): strin
                     <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="m7 9 3 3-3 3M12 15h5"/></svg>
                 </button>
                 <div class="permission-wrap">
-                    <button class="context-toggle" id="permissionBtn" title="Permissions" aria-label="Permissions"><span>✋</span></button>
+                    <button class="context-toggle" id="permissionBtn" title="Permissions" aria-label="Permissions">
+                        <svg class="permission-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 12V5.5a1.5 1.5 0 0 1 3 0V11"/><path d="M11 11V4a1.5 1.5 0 0 1 3 0v7"/><path d="M14 11V5.5a1.5 1.5 0 0 1 3 0v7"/><path d="M17 12V8a1.5 1.5 0 0 1 3 0v7.5a5.5 5.5 0 0 1-5.5 5.5h-1A5.5 5.5 0 0 1 8 15.5V12l-1.2-1.2a1.5 1.5 0 0 0-2.1 2.1l3.6 3.6"/></svg>
+                    </button>
                     <div class="permission-menu" id="permissionMenu">
                         <button class="permission-option selected" data-permission="ask">
-                            <span>✋</span><span><strong>Ask for approval</strong><small>Always ask to edit external files and use the internet</small></span>
+                            <span class="permission-symbol"><svg class="permission-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 12V5.5a1.5 1.5 0 0 1 3 0V11"/><path d="M11 11V4a1.5 1.5 0 0 1 3 0v7"/><path d="M14 11V5.5a1.5 1.5 0 0 1 3 0v7"/><path d="M17 12V8a1.5 1.5 0 0 1 3 0v7.5a5.5 5.5 0 0 1-5.5 5.5h-1A5.5 5.5 0 0 1 8 15.5V12l-1.2-1.2a1.5 1.5 0 0 0-2.1 2.1l3.6 3.6"/></svg></span><span><strong>Ask for approval</strong><small>Always ask to edit external files and use the internet</small></span>
                         </button>
                         <button class="permission-option" data-permission="approve">
                             <span>◉</span><span><strong>Approve for me</strong><small>Only ask for actions detected as potentially unsafe</small></span>

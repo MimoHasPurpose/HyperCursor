@@ -9,7 +9,7 @@ import { CodebaseIndexService } from './services/codebaseIndexService';
 
 let statusBarItem: vscode.StatusBarItem;
 let chatProvider: HyperCursorChatViewProvider;
-
+``
 export function activate(context: vscode.ExtensionContext) {
     console.log('HyperCursor extension activated');
 
