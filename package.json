@@ -2,7 +2,7 @@
   "name": "hyper-cursor",
   "displayName": "HyperCursor",
   "description": "A local-first VS Code coding assistant powered by Ollama and OpenAI-compatible local LLM servers.",
-  "version": "0.2.0",
+  "version": "0.2.2",
   "publisher": "hyper-cursor",
   "license": "SEE LICENSE IN LICENSE",
   "engines": {
