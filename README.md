@@ -91,9 +91,10 @@ http://localhost:1234/v1
 | --- | --- | --- |
 | `hyperCursor.provider` | `Ollama Native` | Select Ollama or OpenAI-compatible API format |
 | `hyperCursor.baseUrl` | `http://localhost:11434` | Local model server URL |
-| `hyperCursor.model` | `qwen2.5-coder` | Fallback model |
-| `hyperCursor.planModeModel` | `qwen2.5-coder` | Model used in Plan Mode |
-| `hyperCursor.codeModeModel` | `qwen2.5-coder` | Model used in Code Mode |
+| `hyperCursor.requestTimeoutMs` | `300000` | Maximum chat-request time in milliseconds (`0` disables the timeout) |
+| `hyperCursor.model` | `qwen2.5-coder:3b` | Fallback model |
+| `hyperCursor.planModeModel` | `qwen2.5-coder:3b` | Model used in Plan Mode |
+| `hyperCursor.codeModeModel` | `qwen2.5-coder:3b` | Model used in Code Mode |
 | `hyperCursor.inlineCompletionModel` | Empty | Optional faster model for completions |
 | `hyperCursor.temperature` | `0.2` | Sampling temperature |
 | `hyperCursor.enableInlineCompletions` | `true` | Enable ghost-text completions |

@@ -19,6 +19,7 @@ export interface LLMConfig {
     planModeSystemPrompt: string;
     codeModeSystemPrompt: string;
     inlineCompletionModel?: string;
+    requestTimeoutMs: number;
 }
 
 export interface StreamChatOptions {
@@ -45,7 +46,7 @@ const openAiEndpoint = (baseUrl: string, path: string): string => {
 
 export function getConfig(): LLMConfig {
     const config = vscode.workspace.getConfiguration('hyperCursor');
-    const model = config.get<string>('model', 'qwen2.5-coder');
+    const model = config.get<string>('model', 'qwen2.5-coder:3b');
     return {
         provider: config.get<string>('provider', 'Ollama Native'),
         baseUrl: config.get<string>('baseUrl', 'http://localhost:11434').replace(/\/+$/, ''),
@@ -56,7 +57,8 @@ export function getConfig(): LLMConfig {
         systemPrompt: config.get<string>('systemPrompt', 'You are HyperCursor, an expert AI programming assistant.'),
         planModeSystemPrompt: config.get<string>('planModeSystemPrompt', 'You are HyperCursor in Plan Mode. Focus on architecture, design patterns, project structure, and high-level planning.'),
         codeModeSystemPrompt: config.get<string>('codeModeSystemPrompt', 'You are HyperCursor in Code Mode. Focus on writing clean, efficient, and correct code.'),
-        inlineCompletionModel: config.get<string>('inlineCompletionModel', '')
+        inlineCompletionModel: config.get<string>('inlineCompletionModel', ''),
+        requestTimeoutMs: Math.max(0, config.get<number>('requestTimeoutMs', 300000))
     };
 }
 
@@ -135,9 +137,11 @@ export class LLMService {
         allMessages.push(...messages);
 
         const controller = new AbortController();
-        if (cancellationToken) {
-            cancellationToken.onCancellationRequested(() => controller.abort());
-        }
+        let cancelledByUser = false;
+        const cancellationSubscription = cancellationToken?.onCancellationRequested(() => {
+            cancelledByUser = true;
+            controller.abort();
+        });
 
         const url = isOllama 
             ? `${config.baseUrl}/api/chat`
@@ -177,8 +181,14 @@ export class LLMService {
               };
 
         let timeout: ReturnType<typeof setTimeout> | undefined;
+        let timedOut = false;
         try {
-            timeout = setTimeout(() => controller.abort(), 120000);
+            if (config.requestTimeoutMs > 0) {
+                timeout = setTimeout(() => {
+                    timedOut = true;
+                    controller.abort();
+                }, config.requestTimeoutMs);
+            }
             const response = await fetch(url, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
@@ -253,12 +263,15 @@ export class LLMService {
 
         } catch (err: any) {
             if (err.name === 'AbortError') {
-                onError(new Error('Request cancelled'));
+                onError(timedOut
+                    ? new Error(`Request timed out after ${Math.round(config.requestTimeoutMs / 1000)} seconds. Increase HyperCursor: Request Timeout if the model is still generating.`)
+                    : new Error(cancelledByUser ? 'Request cancelled by user' : 'Request cancelled'));
             } else {
                 onError(err);
             }
         } finally {
             if (timeout) clearTimeout(timeout);
+            cancellationSubscription?.dispose();
         }
     }
 

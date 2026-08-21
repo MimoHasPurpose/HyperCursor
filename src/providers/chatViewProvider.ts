@@ -91,7 +91,6 @@ export class HyperCursorChatViewProvider implements vscode.WebviewViewProvider, 
         const spongebobUri = webview.asWebviewUri(
             vscode.Uri.joinPath(this._extensionUri, 'media', stickerName)
         ).toString();
-        webview.html = getChatHtml(layout, logoUri, spongebobUri);
         this._targets.add(webview);
         const msgDisposable = webview.onDidReceiveMessage((data) => {
             void this._onWebviewMessage(data).catch((error) => {
@@ -103,12 +102,13 @@ export class HyperCursorChatViewProvider implements vscode.WebviewViewProvider, 
             });
         });
         this._disposables.push(msgDisposable);
-        this._updateModelList();
-        this._syncUiState();
-        if (this._messages.length > 0) {
-            webview.postMessage({ type: 'restoreHistory', messages: this._messages });
-        }
-        this._flushPendingPrompts();
+
+        // Register the message listener before loading the HTML. The webview sends
+        // `webviewReady` as soon as its script runs; registering after setting html
+        // can lose that message and leave the model picker permanently empty.
+        const config = getConfig();
+        const initialModel = this._mode === 'plan' ? config.planModeModel : config.codeModeModel;
+        webview.html = getChatHtml(layout, logoUri, spongebobUri, initialModel);
     }
 
     private _post(message: unknown) {

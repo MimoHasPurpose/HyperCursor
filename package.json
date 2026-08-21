@@ -2,7 +2,7 @@
   "name": "hyper-cursor",
   "displayName": "HyperCursor",
   "description": "A local-first VS Code coding assistant powered by Ollama and OpenAI-compatible local LLM servers.",
-  "version": "0.2.2",
+  "version": "0.2.9",
   "publisher": "hyper-cursor",
   "license": "Apache-2.0",
   "repository": {
@@ -18,14 +18,30 @@
     "Other"
   ],
   "main": "./dist/extension.js",
-  "activationEvents": [],
+  "activationEvents": [
+    "onView:hyperCursorView",
+    "onCommand:hyperCursor.focusChat",
+    "onCommand:hyperCursor.openFloatingChat",
+    "onCommand:hyperCursor.explainCode",
+    "onCommand:hyperCursor.refactorCode",
+    "onCommand:hyperCursor.fixCode",
+    "onCommand:hyperCursor.generateTests",
+    "onCommand:hyperCursor.fetchLibraryDocs",
+    "onCommand:hyperCursor.indexCodebase",
+    "onCommand:hyperCursor.inlineEdit",
+    "onCommand:hyperCursor.switchToPlanMode",
+    "onCommand:hyperCursor.switchToCodeMode",
+    "onCommand:hyperCursor.selectFile",
+    "onCommand:hyperCursor.copyTerminalOutput",
+    "onCommand:hyperCursor.viewConversations"
+  ],
   "contributes": {
     "viewsContainers": {
       "activitybar": [
         {
           "id": "gangSidebar",
           "title": "GANG",
-          "icon": "$(sparkle)"
+          "icon": "media/gang.svg"
         }
       ]
     },
@@ -175,23 +191,29 @@
         },
         "hyperCursor.model": {
           "type": "string",
-          "default": "qwen2.5-coder",
+          "default": "qwen2.5-coder:3b",
           "description": "Model name to use for chat and code tasks (e.g. qwen2.5-coder, llama3.2, mistral, deepseek-r1, hyper-personal-coder)."
         },
         "hyperCursor.planModeModel": {
           "type": "string",
-          "default": "qwen2.5-coder",
+          "default": "qwen2.5-coder:3b",
           "description": "Model name to use for Plan Mode (planning and architecture discussions)."
         },
         "hyperCursor.codeModeModel": {
           "type": "string",
-          "default": "qwen2.5-coder",
+          "default": "qwen2.5-coder:3b",
           "description": "Model name to use for Code Mode (actual code generation and editing)."
         },
         "hyperCursor.temperature": {
           "type": "number",
           "default": 0.2,
           "description": "Sampling temperature (0.0 for deterministic code generation, higher for creativity)."
+        },
+        "hyperCursor.requestTimeoutMs": {
+          "type": "number",
+          "default": 300000,
+          "minimum": 0,
+          "description": "Maximum time to wait for a chat response in milliseconds. Set to 0 to disable the timeout."
         },
         "hyperCursor.enableInlineCompletions": {
           "type": "boolean",

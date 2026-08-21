@@ -1,4 +1,14 @@
-export function getChatHtml(layout: 'sidebar' | 'panel', logoUri: string, spongebobUri?: string): string {
+export function getChatHtml(
+    layout: 'sidebar' | 'panel',
+    logoUri: string,
+    spongebobUri?: string,
+    initialModel = 'Select model...'
+): string {
+    const safeInitialModel = initialModel
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
     return `<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -636,10 +646,6 @@ export function getChatHtml(layout: 'sidebar' | 'panel', logoUri: string, sponge
         <footer class="composer">
             <div class="chips" id="attachedFiles"></div>
             <textarea id="promptInput" placeholder="Ask about this file or your code..."></textarea>
-            <div class="file-access" id="fileAccess">
-                <input id="fileAccessInput" placeholder="e.g. extension.ts or src/providers/chatViewProvider.ts" />
-                <small>Grant file access. Press Enter to confirm or Escape to cancel.</small>
-            </div>
             <div class="composer-bar">
                 <button class="ghost" id="attachBtn" title="Grant file access by name">+ Attach</button>
                 <button class="ghost" id="terminalBtn" title="Copy last terminal output into chat">&gt;_ Terminal</button>
@@ -658,8 +664,10 @@ export function getChatHtml(layout: 'sidebar' | 'panel', logoUri: string, sponge
                     </div>
                 </div>
                 <div class="model-picker">
-                    <button id="modelSelect" class="composer-model" title="Choose a model">Select model...</button>
-                    <div id="modelMenu" class="model-menu"></div>
+                    <button id="modelSelect" class="composer-model" title="Choose a model">${safeInitialModel}</button>
+                    <div id="modelMenu" class="model-menu">
+                        <button type="button" class="model-option selected" data-model="${safeInitialModel}">${safeInitialModel}</button>
+                    </div>
                 </div>
                 <button class="send" id="sendBtn" aria-label="Send message" title="Send message">
                     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5"/><path d="m6 11 6-6 6 6"/></svg>
@@ -680,8 +688,6 @@ export function getChatHtml(layout: 'sidebar' | 'panel', logoUri: string, sponge
         const settingsBtn = document.getElementById('settingsBtn');
         const attachBtn = document.getElementById('attachBtn');
         const terminalBtn = document.getElementById('terminalBtn');
-        const fileAccess = document.getElementById('fileAccess');
-        const fileAccessInput = document.getElementById('fileAccessInput');
         const attachedFilesEl = document.getElementById('attachedFiles');
         const planModeBtn = document.getElementById('planModeBtn');
         const codeModeBtn = document.getElementById('codeModeBtn');
@@ -703,7 +709,7 @@ export function getChatHtml(layout: 'sidebar' | 'panel', logoUri: string, sponge
         function removeWhiteBackground(imgEl) {
             if (!imgEl || imgEl.getAttribute('data-bg-removed')) return;
             const src = imgEl.src || '';
-            if (/\.gif(\?.*)?$/i.test(src)) return; // Preserve animated GIF playback
+            if (/\\.gif(\\?.*)?$/i.test(src)) return; // Preserve animated GIF playback
             try {
                 const canvas = document.createElement('canvas');
                 const ctx = canvas.getContext('2d');
@@ -748,7 +754,7 @@ export function getChatHtml(layout: 'sidebar' | 'panel', logoUri: string, sponge
         let pastedImages = [];
 
         function renderImageChips() {
-            attachedFiles.querySelectorAll('.image-chip').forEach((el) => el.remove());
+            attachedFilesEl.querySelectorAll('.image-chip').forEach((el) => el.remove());
             pastedImages.forEach((imgSrc, idx) => {
                 const chip = document.createElement('div');
                 chip.className = 'file-chip image-chip';
@@ -757,7 +763,7 @@ export function getChatHtml(layout: 'sidebar' | 'panel', logoUri: string, sponge
                     pastedImages.splice(idx, 1);
                     renderImageChips();
                 };
-                attachedFiles.appendChild(chip);
+                attachedFilesEl.appendChild(chip);
             });
         }
 
@@ -865,6 +871,16 @@ export function getChatHtml(layout: 'sidebar' | 'panel', logoUri: string, sponge
                 e.stopPropagation();
                 modelMenu.classList.toggle('open');
             });
+            modelMenu.addEventListener('click', (e) => {
+                const option = e.target.closest('.model-option');
+                if (!option) return;
+                const model = option.getAttribute('data-model') || option.textContent || '';
+                modelSelect.textContent = model;
+                modelMenu.querySelectorAll('.model-option').forEach((item) => item.classList.remove('selected'));
+                option.classList.add('selected');
+                modelMenu.classList.remove('open');
+                vscode.postMessage({ type: 'selectModel', model });
+            });
         }
         promptInput.addEventListener('keydown', (e) => {
             if (e.key === 'Enter' && !e.shiftKey) {
@@ -875,23 +891,8 @@ export function getChatHtml(layout: 'sidebar' | 'panel', logoUri: string, sponge
         if (clearBtn) clearBtn.addEventListener('click', () => vscode.postMessage({ type: 'clearHistory' }));
         if (refreshBtn) refreshBtn.addEventListener('click', () => vscode.postMessage({ type: 'refreshModels' }));
         if (settingsBtn) settingsBtn.addEventListener('click', () => vscode.postMessage({ type: 'openSettings' }));
-        if (attachBtn && fileAccess && fileAccessInput) {
-            attachBtn.addEventListener('click', () => {
-                fileAccess.classList.add('open');
-                fileAccessInput.focus();
-            });
-            fileAccessInput.addEventListener('keydown', (e) => {
-                if (e.key === 'Escape') {
-                    fileAccess.classList.remove('open');
-                    fileAccessInput.value = '';
-                } else if (e.key === 'Enter') {
-                    e.preventDefault();
-                    const path = fileAccessInput.value.trim();
-                    if (path) vscode.postMessage({ type: 'attachFilePath', path });
-                    fileAccess.classList.remove('open');
-                    fileAccessInput.value = '';
-                }
-            });
+        if (attachBtn) {
+            attachBtn.addEventListener('click', () => vscode.postMessage({ type: 'attachFile' }));
         }
         if (terminalBtn) terminalBtn.addEventListener('click', () => vscode.postMessage({ type: 'copyTerminalOutput' }));
         if (popoutBtn) popoutBtn.addEventListener('click', () => vscode.postMessage({ type: 'openFloating' }));
@@ -945,13 +946,7 @@ export function getChatHtml(layout: 'sidebar' | 'panel', logoUri: string, sponge
                         option.type = 'button';
                         option.className = 'model-option' + (m === message.currentModel ? ' selected' : '');
                         option.textContent = m;
-                        option.addEventListener('click', () => {
-                            modelSelect.textContent = m;
-                            modelMenu.querySelectorAll('.model-option').forEach((item) => item.classList.remove('selected'));
-                            option.classList.add('selected');
-                            modelMenu.classList.remove('open');
-                            vscode.postMessage({ type: 'selectModel', model: m });
-                        });
+                        option.setAttribute('data-model', m);
                         modelMenu.appendChild(option);
                     });
                     modelSelect.textContent = message.currentModel || models[0] || 'Select model...';
