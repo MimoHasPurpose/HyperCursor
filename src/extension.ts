@@ -9,19 +9,21 @@ import { CodebaseIndexService } from './services/codebaseIndexService';
 
 let statusBarItem: vscode.StatusBarItem;
 let chatProvider: HyperCursorChatViewProvider;
-``
+
 export function activate(context: vscode.ExtensionContext) {
     console.log('HyperCursor extension activated');
 
     ConversationManager.initialize();
 
     chatProvider = new HyperCursorChatViewProvider(context.extensionUri);
+    context.subscriptions.push(chatProvider);
     context.subscriptions.push(
         vscode.window.registerWebviewViewProvider(
             HyperCursorChatViewProvider.viewType,
             chatProvider
         )
     );
+
 
     const inlineCompletionProvider = new HyperCursorInlineCompletionProvider();
     context.subscriptions.push(
@@ -98,4 +100,6 @@ function updateStatusBar() {
     statusBarItem.tooltip = `Click to open floating chat\nProvider: ${config.provider}\nPlan: ${config.planModeModel}\nCode: ${config.codeModeModel}`;
 }
 
-export function deactivate() {}
+export function deactivate() {
+    chatProvider?.dispose();
+}

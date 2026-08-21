@@ -1,607 +1,37 @@
-"use strict";
-var __create = Object.create;
-var __defProp = Object.defineProperty;
-var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
-var __getOwnPropNames = Object.getOwnPropertyNames;
-var __getProtoOf = Object.getPrototypeOf;
-var __hasOwnProp = Object.prototype.hasOwnProperty;
-var __export = (target, all) => {
-  for (var name in all)
-    __defProp(target, name, { get: all[name], enumerable: true });
-};
-var __copyProps = (to, from, except, desc) => {
-  if (from && typeof from === "object" || typeof from === "function") {
-    for (let key of __getOwnPropNames(from))
-      if (!__hasOwnProp.call(to, key) && key !== except)
-        __defProp(to, key, { get: () => from[key], enumerable: !(desc = __getOwnPropDesc(from, key)) || desc.enumerable });
-  }
-  return to;
-};
-var __toESM = (mod, isNodeMode, target) => (target = mod != null ? __create(__getProtoOf(mod)) : {}, __copyProps(
-  // If the importer is in node compatibility mode or this is not an ESM
-  // file that has been converted to a CommonJS file using a Babel-
-  // compatible transform (i.e. "__esModule" has not been set), then set
-  // "default" to the CommonJS "module.exports" for node compatibility.
-  isNodeMode || !mod || !mod.__esModule ? __defProp(target, "default", { value: mod, enumerable: true }) : target,
-  mod
-));
-var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: true }), mod);
-
-// src/extension.ts
-var extension_exports = {};
-__export(extension_exports, {
-  activate: () => activate,
-  deactivate: () => deactivate
-});
-module.exports = __toCommonJS(extension_exports);
-var vscode11 = __toESM(require("vscode"));
-
-// src/providers/chatViewProvider.ts
-var vscode7 = __toESM(require("vscode"));
-
-// src/services/llmService.ts
-var vscode = __toESM(require("vscode"));
-var fetchWithTimeout = async (input, init = {}, timeoutMs = 15e3) => {
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), timeoutMs);
-  try {
-    return await fetch(input, { ...init, signal: controller.signal });
-  } finally {
-    clearTimeout(timeout);
-  }
-};
-function getConfig() {
-  const config = vscode.workspace.getConfiguration("hyperCursor");
-  const model = config.get("model", "qwen2.5-coder");
-  return {
-    provider: config.get("provider", "Ollama Native"),
-    baseUrl: config.get("baseUrl", "http://localhost:11434").replace(/\/+$/, ""),
-    model,
-    planModeModel: config.get("planModeModel", "") || model,
-    codeModeModel: config.get("codeModeModel", "") || model,
-    temperature: config.get("temperature", 0.2),
-    systemPrompt: config.get("systemPrompt", "You are HyperCursor, an expert AI programming assistant."),
-    planModeSystemPrompt: config.get("planModeSystemPrompt", "You are HyperCursor in Plan Mode. Focus on architecture, design patterns, project structure, and high-level planning."),
-    codeModeSystemPrompt: config.get("codeModeSystemPrompt", "You are HyperCursor in Code Mode. Focus on writing clean, efficient, and correct code."),
-    inlineCompletionModel: config.get("inlineCompletionModel", "")
-  };
-}
-function getModeRuntime(mode) {
-  const config = getConfig();
-  if (mode === "plan") {
-    return { model: config.planModeModel, systemPrompt: config.planModeSystemPrompt };
-  }
-  return { model: config.codeModeModel, systemPrompt: config.codeModeSystemPrompt };
-}
-var LLMService = class {
-  /**
-   * Fetch list of available models from the local server
-   */
-  static async fetchAvailableModels() {
-    const config = getConfig();
-    const isOllama = config.provider.includes("Ollama");
-    const endpoint = isOllama ? `${config.baseUrl}/api/tags` : `${config.baseUrl}/v1/models`;
-    try {
-      const res = await fetchWithTimeout(endpoint, {}, 5e3);
-      if (!res.ok) {
-        return [config.model];
-      }
-      const data = await res.json();
-      if (isOllama && data.models && Array.isArray(data.models)) {
-        return data.models.map((m) => m.name || m.model);
-      } else if (data.data && Array.isArray(data.data)) {
-        return data.data.map((m) => m.id);
-      }
-      return [config.model];
-    } catch (err) {
-      console.error("Failed to fetch models:", err);
-      return [config.model];
-    }
-  }
-  /**
-   * Stream chat completion tokens from local LLM
-   */
-  static async streamChat(messages, onChunk, onDone, onError, cancellationToken, options) {
-    const config = getConfig();
-    const isOllama = config.provider.includes("Ollama");
-    const model = options?.model || config.model;
-    const systemPrompt = options?.systemPrompt ?? config.systemPrompt;
-    const allMessages = [];
-    if (systemPrompt) {
-      allMessages.push({ role: "system", content: systemPrompt });
-    }
-    allMessages.push(...messages);
-    const controller = new AbortController();
-    if (cancellationToken) {
-      cancellationToken.onCancellationRequested(() => controller.abort());
-    }
-    const url = isOllama ? `${config.baseUrl}/api/chat` : `${config.baseUrl}/v1/chat/completions`;
-    const payload = isOllama ? {
-      model,
-      messages: allMessages,
-      stream: true,
-      options: { temperature: config.temperature }
-    } : {
-      model,
-      messages: allMessages,
-      temperature: config.temperature,
-      stream: true
-    };
-    let timeout;
-    try {
-      timeout = setTimeout(() => controller.abort(), 12e4);
-      const response = await fetch(url, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
-        signal: controller.signal
-      });
-      if (!response.ok) {
-        const text = await response.text();
-        onError(new Error(`Server error (${response.status}): ${text}`));
-        return;
-      }
-      if (!response.body) {
-        onError(new Error("No response body received from server"));
-        return;
-      }
-      const reader = response.body.getReader();
-      const decoder = new TextDecoder("utf-8");
-      let buffer = "";
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done)
-          break;
-        buffer += decoder.decode(value, { stream: true });
-        const lines = buffer.split("\n");
-        buffer = lines.pop() || "";
-        for (const line of lines) {
-          const trimmed = line.trim();
-          if (!trimmed)
-            continue;
-          if (isOllama) {
-            try {
-              const parsed = JSON.parse(trimmed);
-              if (parsed.message?.content) {
-                onChunk(parsed.message.content);
-              }
-            } catch (e) {
-            }
-          } else {
-            if (trimmed.startsWith("data: ")) {
-              const jsonStr = trimmed.replace(/^data:\s*/, "");
-              if (jsonStr === "[DONE]")
-                continue;
-              try {
-                const parsed = JSON.parse(jsonStr);
-                const content = parsed.choices?.[0]?.delta?.content;
-                if (content)
-                  onChunk(content);
-              } catch (e) {
-              }
-            }
-          }
-        }
-      }
-      if (buffer.trim()) {
-        if (isOllama) {
-          try {
-            const parsed = JSON.parse(buffer.trim());
-            if (parsed.message?.content)
-              onChunk(parsed.message.content);
-          } catch (e) {
-          }
-        }
-      }
-      await onDone();
-    } catch (err) {
-      if (err.name === "AbortError") {
-        onError(new Error("Request cancelled"));
-      } else {
-        onError(err);
-      }
-    } finally {
-      if (timeout)
-        clearTimeout(timeout);
-    }
-  }
-  /**
-   * Non-streaming quick completion for inline ghost text / edit actions
-   */
-  static async getQuickCompletion(prompt, maxTokens = 32) {
-    const config = getConfig();
-    const isOllama = config.provider.includes("Ollama");
-    const activeModel = config.inlineCompletionModel || config.model;
-    if (isOllama) {
-      const url = `${config.baseUrl}/api/generate`;
-      const res = await fetchWithTimeout(url, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          model: activeModel,
-          prompt,
-          stream: false,
-          options: {
-            temperature: 0.1,
-            num_predict: maxTokens,
-            stop: ["\n"]
-          }
-        })
-      });
-      if (!res.ok)
-        throw new Error(`Completion server error (${res.status})`);
-      const data = await res.json();
-      return data.response || "";
-    } else {
-      const url = `${config.baseUrl}/v1/completions`;
-      const res = await fetchWithTimeout(url, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          model: activeModel,
-          prompt,
-          max_tokens: maxTokens,
-          temperature: 0.1,
-          stop: ["\n"]
-        })
-      });
-      if (!res.ok)
-        throw new Error(`Completion server error (${res.status})`);
-      const data = await res.json();
-      return data.choices?.[0]?.text || "";
-    }
-  }
-};
-
-// src/utils/editorUtils.ts
-var vscode2 = __toESM(require("vscode"));
-var path = __toESM(require("path"));
-function getActiveEditorContext() {
-  const editor = vscode2.window.activeTextEditor;
-  if (!editor) {
-    return null;
-  }
-  const document = editor.document;
-  const workspaceFolder = vscode2.workspace.getWorkspaceFolder(document.uri);
-  const selection = editor.selection;
-  const selectedText = document.getText(selection);
-  const fullCode = document.getText();
-  const cursorLine = selection.active.line;
-  const cursorColumn = selection.active.character;
-  return {
-    filename: workspaceFolder ? path.relative(workspaceFolder.uri.fsPath, document.uri.fsPath).replace(/\\/g, "/") : document.fileName,
-    languageId: document.languageId,
-    selectedText,
-    fullCode,
-    cursorLine,
-    cursorColumn
-  };
-}
-async function replaceSelection(text) {
-  const editor = vscode2.window.activeTextEditor;
-  if (!editor) {
-    return false;
-  }
-  return editor.edit((editBuilder) => {
-    editBuilder.replace(editor.selection, text);
-  });
-}
-async function insertAtCursor(text) {
-  const editor = vscode2.window.activeTextEditor;
-  if (!editor) {
-    return false;
-  }
-  return editor.edit((editBuilder) => {
-    editBuilder.insert(editor.selection.active, text);
-  });
-}
-
-// src/services/conversationManager.ts
-var vscode3 = __toESM(require("vscode"));
-var fs = __toESM(require("fs"));
-var path2 = __toESM(require("path"));
-var ConversationManager = class {
-  static conversationsDir = null;
-  /** Conversations are stored inside the currently opened project workspace. */
-  static initialize() {
-    const workspaceFolder = vscode3.workspace.workspaceFolders?.[0];
-    if (!workspaceFolder)
-      return null;
-    const expectedDir = path2.join(workspaceFolder.uri.fsPath, ".hypercursor", "conversations");
-    if (this.conversationsDir === expectedDir && fs.existsSync(expectedDir))
-      return expectedDir;
-    this.conversationsDir = expectedDir;
-    if (!fs.existsSync(this.conversationsDir)) {
-      fs.mkdirSync(this.conversationsDir, { recursive: true });
-    }
-    return this.conversationsDir;
-  }
-  static async saveConversation(messages, mode, conversationId) {
-    const config = vscode3.workspace.getConfiguration("hyperCursor");
-    if (!config.get("saveConversations", true))
-      return "";
-    if (!this.conversationsDir)
-      this.initialize();
-    if (!this.conversationsDir)
-      return "";
-    const id = conversationId || this.generateId();
-    const timestamp = Date.now();
-    const filename = `${id}.md`;
-    const filepath = path2.join(this.conversationsDir, filename);
-    const markdown = this.toMarkdown(id, mode, timestamp, messages);
-    try {
-      fs.writeFileSync(filepath, markdown, "utf-8");
-      const legacyPath = path2.join(this.conversationsDir, `${id}.json`);
-      if (fs.existsSync(legacyPath))
-        fs.unlinkSync(legacyPath);
-      return id;
-    } catch (error) {
-      console.error("Failed to save conversation:", error);
-      return "";
-    }
-  }
-  static async loadConversation(filename) {
-    if (!this.conversationsDir)
-      return [];
-    try {
-      const content = fs.readFileSync(path2.join(this.conversationsDir, filename), "utf-8");
-      return filename.endsWith(".md") ? this.fromMarkdown(content) : this.fromLegacyJson(content);
-    } catch (error) {
-      console.error("Failed to load conversation:", error);
-      return [];
-    }
-  }
-  static async listConversations() {
-    if (!this.conversationsDir || !fs.existsSync(this.conversationsDir))
-      return [];
-    try {
-      const files = fs.readdirSync(this.conversationsDir).filter((file) => file.endsWith(".md") || file.endsWith(".json")).sort().reverse();
-      const conversations = [];
-      for (const file of files) {
-        try {
-          const content = fs.readFileSync(path2.join(this.conversationsDir, file), "utf-8");
-          const metadata = file.endsWith(".md") ? this.readMarkdownMetadata(content) : this.readLegacyMetadata(content);
-          const messages = file.endsWith(".md") ? this.fromMarkdown(content) : this.fromLegacyJson(content);
-          const firstUser = messages.find((message) => message.role === "user");
-          conversations.push({
-            id: metadata.id || path2.basename(file, path2.extname(file)),
-            filename: file,
-            timestamp: metadata.timestamp || fs.statSync(path2.join(this.conversationsDir, file)).mtimeMs,
-            mode: metadata.mode === "plan" ? "plan" : "code",
-            messageCount: messages.length,
-            preview: firstUser?.content.substring(0, 100) || "Empty conversation"
-          });
-        } catch {
-        }
-      }
-      return conversations;
-    } catch (error) {
-      console.error("Failed to list conversations:", error);
-      return [];
-    }
-  }
-  static async deleteConversation(id) {
-    if (!this.conversationsDir)
-      return false;
-    try {
-      for (const file of fs.readdirSync(this.conversationsDir)) {
-        if (file.startsWith(id) && (file.endsWith(".md") || file.endsWith(".json"))) {
-          fs.unlinkSync(path2.join(this.conversationsDir, file));
-        }
-      }
-      return true;
-    } catch (error) {
-      console.error("Failed to delete conversation:", error);
-      return false;
-    }
-  }
-  static async exportAsMarkdown(id) {
-    if (!this.conversationsDir)
-      return null;
-    const conversation = (await this.listConversations()).find((item) => item.id === id);
-    if (!conversation)
-      return null;
-    return path2.join(this.conversationsDir, conversation.filename);
-  }
-  static toMarkdown(id, mode, timestamp, messages) {
-    const visibleMessages = messages.filter((message) => message.role !== "system");
-    let markdown = `---
-id: ${id}
-mode: ${mode}
-timestamp: ${timestamp}
-messageCount: ${visibleMessages.length}
+"use strict";var we=Object.create;var G=Object.defineProperty;var xe=Object.getOwnPropertyDescriptor;var Ce=Object.getOwnPropertyNames;var Me=Object.getPrototypeOf,ke=Object.prototype.hasOwnProperty;var _e=(r,e)=>{for(var t in e)G(r,t,{get:e[t],enumerable:!0})},ie=(r,e,t,s)=>{if(e&&typeof e=="object"||typeof e=="function")for(let o of Ce(e))!ke.call(r,o)&&o!==t&&G(r,o,{get:()=>e[o],enumerable:!(s=xe(e,o))||s.enumerable});return r};var y=(r,e,t)=>(t=r!=null?we(Me(r)):{},ie(e||!r||!r.__esModule?G(t,"default",{value:r,enumerable:!0}):t,r)),Se=r=>ie(G({},"__esModule",{value:!0}),r);var Fe={};_e(Fe,{activate:()=>Pe,deactivate:()=>Ie});module.exports=Se(Fe);var u=y(require("vscode"));var l=y(require("vscode")),he=y(require("path")),X=y(require("fs"));var re=y(require("vscode")),te=async(r,e={},t=15e3)=>{let s=new AbortController,o=setTimeout(()=>s.abort(),t);try{return await fetch(r,{...e,signal:s.signal})}finally{clearTimeout(o)}},V=(r,e)=>`${/\/v1$/i.test(r)?r:`${r}/v1`}/${e}`;function _(){let r=re.workspace.getConfiguration("hyperCursor"),e=r.get("model","qwen2.5-coder");return{provider:r.get("provider","Ollama Native"),baseUrl:r.get("baseUrl","http://localhost:11434").replace(/\/+$/,""),model:e,planModeModel:r.get("planModeModel","")||e,codeModeModel:r.get("codeModeModel","")||e,temperature:r.get("temperature",.2),systemPrompt:r.get("systemPrompt","You are HyperCursor, an expert AI programming assistant."),planModeSystemPrompt:r.get("planModeSystemPrompt","You are HyperCursor in Plan Mode. Focus on architecture, design patterns, project structure, and high-level planning."),codeModeSystemPrompt:r.get("codeModeSystemPrompt","You are HyperCursor in Code Mode. Focus on writing clean, efficient, and correct code."),inlineCompletionModel:r.get("inlineCompletionModel","")}}function ae(r){let e=_();return r==="plan"?{model:e.planModeModel,systemPrompt:e.planModeSystemPrompt}:{model:e.codeModeModel,systemPrompt:e.codeModeSystemPrompt}}var $=class{static async fetchAvailableModels(){let e=_(),t=e.provider.includes("Ollama"),s=[];t?(s.push(`${e.baseUrl}/api/tags`),e.baseUrl.includes("localhost")&&s.push(`${e.baseUrl.replace("localhost","127.0.0.1")}/api/tags`)):(s.push(V(e.baseUrl,"models")),e.baseUrl.includes("localhost")&&s.push(V(e.baseUrl.replace("localhost","127.0.0.1"),"models")));for(let o of s)try{let i=await te(o,{},4e3);if(!i.ok)continue;let a=await i.json();if(t&&a.models&&Array.isArray(a.models)){let n=a.models.map(c=>c.name||c.model).filter(Boolean);if(n.length>0)return n}else if(a.data&&Array.isArray(a.data)){let n=a.data.map(c=>c.id).filter(Boolean);if(n.length>0)return n}}catch{}return[e.model]}static async streamChat(e,t,s,o,i,a){let n=_(),c=n.provider.includes("Ollama"),d=a?.model||n.model,g=a?.systemPrompt??n.systemPrompt,p=[];g&&p.push({role:"system",content:g}),p.push(...e);let x=new AbortController;i&&i.onCancellationRequested(()=>x.abort());let b=c?`${n.baseUrl}/api/chat`:V(n.baseUrl,"chat/completions"),I=c?p.map(h=>({role:h.role,content:h.content,...h.images&&h.images.length>0?{images:h.images.map(f=>f.replace(/^data:image\/\w+;base64,/,""))}:{}})):p.map(h=>{if(h.images&&h.images.length>0&&h.role==="user"){let f=[{type:"text",text:h.content||" "}];return h.images.forEach(k=>{f.push({type:"image_url",image_url:{url:k}})}),{role:h.role,content:f}}return{role:h.role,content:h.content}}),O=c?{model:d,messages:I,stream:!0,options:{temperature:n.temperature}}:{model:d,messages:I,temperature:n.temperature,stream:!0},j;try{j=setTimeout(()=>x.abort(),12e4);let h=await fetch(b,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(O),signal:x.signal});if(!h.ok){let B=await h.text();o(new Error(`Server error (${h.status}): ${B}`));return}if(!h.body){o(new Error("No response body received from server"));return}let f=h.body.getReader(),k=new TextDecoder("utf-8"),F="";for(;;){let{done:B,value:ve}=await f.read();if(B)break;F+=k.decode(ve,{stream:!0});let oe=F.split(`
+`);F=oe.pop()||"";for(let be of oe){let Q=be.trim();if(Q){if(c)try{let D=JSON.parse(Q);D.message?.content&&t(D.message.content)}catch{}else if(Q.startsWith("data: ")){let D=Q.replace(/^data:\s*/,"");if(D==="[DONE]")continue;try{let ne=JSON.parse(D).choices?.[0]?.delta?.content;ne&&t(ne)}catch{}}}}}if(F.trim()&&c)try{let B=JSON.parse(F.trim());B.message?.content&&t(B.message.content)}catch{}await s()}catch(h){h.name==="AbortError"?o(new Error("Request cancelled")):o(h)}finally{j&&clearTimeout(j)}}static async getQuickCompletion(e,t=32){let s=_(),o=s.provider.includes("Ollama"),i=s.inlineCompletionModel||s.model;if(o){let a=`${s.baseUrl}/api/generate`,n=await te(a,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({model:i,prompt:e,stream:!1,options:{temperature:.1,num_predict:t,stop:[`
+`]}})});if(!n.ok)throw new Error(`Completion server error (${n.status})`);return(await n.json()).response||""}else{let a=V(s.baseUrl,"completions"),n=await te(a,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({model:i,prompt:e,max_tokens:t,temperature:.1,stop:[`
+`]})});if(!n.ok)throw new Error(`Completion server error (${n.status})`);return(await n.json()).choices?.[0]?.text||""}}};var H=y(require("vscode")),ce=y(require("path"));function de(){let r=H.window.activeTextEditor;if(!r)return null;let e=r.document,t=H.workspace.getWorkspaceFolder(e.uri),s=r.selection,o=e.getText(s),i=e.getText(),a=s.active.line,n=s.active.character;return{filename:t?ce.relative(t.uri.fsPath,e.uri.fsPath).replace(/\\/g,"/"):e.fileName,languageId:e.languageId,selectedText:o,fullCode:i,cursorLine:a,cursorColumn:n}}async function le(r){let e=H.window.activeTextEditor;return e?e.edit(t=>{t.replace(e.selection,r)}):!1}async function pe(r){let e=H.window.activeTextEditor;return e?e.edit(t=>{t.insert(e.selection.active,r)}):!1}var J=y(require("vscode")),v=y(require("fs")),M=y(require("path")),S=class{static conversationsDir=null;static initialize(){let e=J.workspace.workspaceFolders?.[0];if(!e)return null;let t=M.join(e.uri.fsPath,".hypercursor","conversations");return this.conversationsDir===t&&v.existsSync(t)?t:(this.conversationsDir=t,v.existsSync(this.conversationsDir)||v.mkdirSync(this.conversationsDir,{recursive:!0}),this.conversationsDir)}static async saveConversation(e,t,s){if(!J.workspace.getConfiguration("hyperCursor").get("saveConversations",!0)||(this.conversationsDir||this.initialize(),!this.conversationsDir))return"";let i=s||this.generateId(),a=Date.now(),n=`${i}.md`,c=M.join(this.conversationsDir,n),d=this.toMarkdown(i,t,a,e);try{v.writeFileSync(c,d,"utf-8");let g=M.join(this.conversationsDir,`${i}.json`);return v.existsSync(g)&&v.unlinkSync(g),i}catch(g){return console.error("Failed to save conversation:",g),""}}static async loadConversation(e){if(!this.conversationsDir)return[];try{let t=v.readFileSync(M.join(this.conversationsDir,e),"utf-8");return e.endsWith(".md")?this.fromMarkdown(t):this.fromLegacyJson(t)}catch(t){return console.error("Failed to load conversation:",t),[]}}static async listConversations(){if(!this.conversationsDir||!v.existsSync(this.conversationsDir))return[];try{let e=v.readdirSync(this.conversationsDir).filter(s=>s.endsWith(".md")||s.endsWith(".json")).sort().reverse(),t=[];for(let s of e)try{let o=v.readFileSync(M.join(this.conversationsDir,s),"utf-8"),i=s.endsWith(".md")?this.readMarkdownMetadata(o):this.readLegacyMetadata(o),a=s.endsWith(".md")?this.fromMarkdown(o):this.fromLegacyJson(o),n=a.find(c=>c.role==="user");t.push({id:i.id||M.basename(s,M.extname(s)),filename:s,timestamp:i.timestamp||v.statSync(M.join(this.conversationsDir,s)).mtimeMs,mode:i.mode==="plan"?"plan":"code",messageCount:a.length,preview:n?.content.substring(0,100)||"Empty conversation"})}catch{}return t.sort((s,o)=>o.timestamp-s.timestamp),t}catch(e){return console.error("Failed to list conversations:",e),[]}}static async deleteConversation(e){if(!this.conversationsDir)return!1;try{for(let t of v.readdirSync(this.conversationsDir))t.startsWith(e)&&(t.endsWith(".md")||t.endsWith(".json"))&&v.unlinkSync(M.join(this.conversationsDir,t));return!0}catch(t){return console.error("Failed to delete conversation:",t),!1}}static async exportAsMarkdown(e){if(!this.conversationsDir)return null;let t=(await this.listConversations()).find(s=>s.id===e);return t?M.join(this.conversationsDir,t.filename):null}static getStickerFileName(){let e=J.workspace.workspaceFolders?.[0];if(!e)return"spongebob.gif";let t=M.join(e.uri.fsPath,"media");try{if(v.existsSync(t)){let o=v.readdirSync(t).find(i=>/\.(gif|png|jpg|jpeg|webp)$/i.test(i)&&i!=="logo.svg");if(o)return o}}catch{}return"spongebob.gif"}static toMarkdown(e,t,s,o){let i=o.filter(c=>c.role!=="system"),a=this.getStickerFileName(),n=`---
+id: ${e}
+mode: ${t}
+timestamp: ${s}
+messageCount: ${i.length}
 ---
 
-`;
-    markdown += `# HyperCursor Conversation
+`;n+=`<img src="../../media/${a}" align="right" width="110" style="float: right; margin-top: -12px; margin-bottom: 10px; margin-left: 10px;" alt="Sticker" />
 
-`;
-    markdown += `**Mode:** ${mode}
+`,n+=`# HyperCursor Conversation
 
-**Date:** ${new Date(timestamp).toLocaleString()}
+`,n+=`**Mode:** ${t}
+
+**Date:** ${new Date(s).toLocaleString()}
 
 ---
 
-`;
-    for (const message of visibleMessages) {
-      const role = message.role === "user" ? "User" : "Assistant";
-      markdown += `## ${role}
+`;for(let c of i){let d=c.role==="user"?"User":"Assistant";n+=`## ${d}
 
-${message.content}
+${c.content}
 
 ---
 
-`;
-    }
-    return markdown;
-  }
-  static fromMarkdown(content) {
-    const messages = [];
-    const matches = [...content.matchAll(/^## (User|Assistant)\s*$/gm)];
-    for (let i = 0; i < matches.length; i++) {
-      const match = matches[i];
-      const start = (match.index || 0) + match[0].length;
-      const end = i + 1 < matches.length ? matches[i + 1].index || content.length : content.length;
-      const message = content.slice(start, end).replace(/^\s+|\s+$/g, "").replace(/\n---\s*$/g, "").trim();
-      messages.push({ role: match[1].toLowerCase(), content: message });
-    }
-    return messages;
-  }
-  static readMarkdownMetadata(content) {
-    const header = content.match(/^---\n([\s\S]*?)\n---/);
-    const values = {};
-    for (const line of (header?.[1] || "").split("\n")) {
-      const separator = line.indexOf(":");
-      if (separator > 0)
-        values[line.slice(0, separator).trim()] = line.slice(separator + 1).trim();
-    }
-    return { id: values.id, mode: values.mode === "plan" ? "plan" : "code", timestamp: Number(values.timestamp) };
-  }
-  static fromLegacyJson(content) {
-    try {
-      return JSON.parse(content).messages || [];
-    } catch {
-      return [];
-    }
-  }
-  static readLegacyMetadata(content) {
-    try {
-      const data = JSON.parse(content);
-      return { id: data.id, mode: data.mode, timestamp: data.timestamp };
-    } catch {
-      return {};
-    }
-  }
-  static generateId() {
-    return `conv_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`;
-  }
-};
+`}return n}static fromMarkdown(e){let t=[],s=[...e.matchAll(/^## (User|Assistant)\s*$/gm)];for(let o=0;o<s.length;o++){let i=s[o],a=(i.index||0)+i[0].length,n=o+1<s.length&&s[o+1].index||e.length,c=e.slice(a,n).replace(/^\s+|\s+$/g,"").replace(/\n---\s*$/g,"").trim();t.push({role:i[1].toLowerCase(),content:c})}return t}static readMarkdownMetadata(e){let t=e.match(/^---\n([\s\S]*?)\n---/),s={};for(let o of(t?.[1]||"").split(`
+`)){let i=o.indexOf(":");i>0&&(s[o.slice(0,i).trim()]=o.slice(i+1).trim())}return{id:s.id,mode:s.mode==="plan"?"plan":"code",timestamp:Number(s.timestamp)}}static fromLegacyJson(e){try{return JSON.parse(e).messages||[]}catch{return[]}}static readLegacyMetadata(e){try{let t=JSON.parse(e);return{id:t.id,mode:t.mode,timestamp:t.timestamp}}catch{return{}}}static generateId(){if(!this.conversationsDir||!v.existsSync(this.conversationsDir))return"conv1";try{let e=v.readdirSync(this.conversationsDir),t=0;for(let s of e){let o=s.match(/^conv_?(\d+)\.(md|json)$/i);if(o){let i=parseInt(o[1],10);!isNaN(i)&&i>t&&(t=i)}}return`conv${t+1}`}catch{return"conv1"}}};var m=y(require("vscode")),w=y(require("path")),A=class{static async resolveByName(e){let t=e.replace(/^@/,"").trim().replace(/\\/g,"/");if(!t)return;let s=w.posix.normalize(t);if(w.posix.isAbsolute(t)||/^[a-zA-Z]:\//.test(t)||s===".."||s.startsWith("../")){m.window.showWarningMessage("Only files inside the current workspace can be granted.");return}let o=m.workspace.workspaceFolders?.[0];if(!o){m.window.showWarningMessage("Open a folder so HyperCursor can grant file access.");return}let i=o.uri,a=m.Uri.joinPath(i,t);try{if((await m.workspace.fs.stat(a)).type&m.FileType.File)return this._readAttached(a,o)}catch{}let n=w.posix.basename(t),c=await m.workspace.findFiles(`**/${n}`,"**/{node_modules,dist,.git,.hypercursor}/**",30),d=t.includes("/")?c.filter(p=>this._toRelative(p,o).replace(/\\/g,"/").endsWith(t)):c;if(d.length===0){m.window.showWarningMessage(`No file found matching "${t}".`);return}if(d.length===1)return this._readAttached(d[0],o);let g=await m.window.showQuickPick(d.map(p=>({label:w.basename(p.fsPath),description:this._toRelative(p,o),uri:p})),{placeHolder:`Multiple files match "${t}". Choose one to grant access.`});return g?this._readAttached(g.uri,o):void 0}static async applyEdit(e,t){let s=m.workspace.workspaceFolders?.[0];if(!s)return m.window.showWarningMessage("Open a folder to apply file edits."),!1;let o=w.posix.normalize(e.replace(/\\/g,"/").replace(/^\/+/,""));if(!o||o===".")return m.window.showErrorMessage("Cannot apply edits without a file path."),!1;let i=w.resolve(s.uri.fsPath),a=w.resolve(i,o),n=w.relative(i,a);if(n===".."||n.startsWith(`..${w.sep}`)||w.isAbsolute(n))return m.window.showErrorMessage("Cannot apply edits outside the current workspace."),!1;let c=m.Uri.file(a);try{await m.workspace.fs.stat(c)}catch{let p=await m.workspace.findFiles(`**/${w.posix.basename(o)}`,"**/{node_modules,dist,.git}/**",10),x=p.find(b=>this._toRelative(b,s).replace(/\\/g,"/")===o);if(x)c=x;else if(p.length===1)c=p[0];else return m.window.showErrorMessage(`Cannot apply edit: file not found (${e}). Attach it first.`),!1}let d=new TextEncoder;await m.workspace.fs.writeFile(c,d.encode(t.replace(/\r?\n$/,"")+`
+`));let g=await m.workspace.openTextDocument(c);return await m.window.showTextDocument(g,{preview:!1,preserveFocus:!0}),m.window.showInformationMessage(`Applied edits to ${this._toRelative(c,s)}`),!0}static formatForPrompt(e){return e.length===0?"":e.map(t=>`Granted file access (${t.relativePath}):
+\`\`\`${t.languageId}
+${t.content}
+\`\`\``).join(`
 
-// src/services/fileAccessService.ts
-var vscode4 = __toESM(require("vscode"));
-var path3 = __toESM(require("path"));
-var FileAccessService = class {
-  static async resolveByName(rawName) {
-    const name = rawName.replace(/^@/, "").trim().replace(/\\/g, "/");
-    if (!name) {
-      return void 0;
-    }
-    const normalizedName = path3.posix.normalize(name);
-    if (path3.posix.isAbsolute(name) || /^[a-zA-Z]:\//.test(name) || normalizedName === ".." || normalizedName.startsWith("../")) {
-      vscode4.window.showWarningMessage("Only files inside the current workspace can be granted.");
-      return void 0;
-    }
-    const workspaceFolder = vscode4.workspace.workspaceFolders?.[0];
-    if (!workspaceFolder) {
-      vscode4.window.showWarningMessage("Open a folder so HyperCursor can grant file access.");
-      return void 0;
-    }
-    const root = workspaceFolder.uri;
-    const directUri = vscode4.Uri.joinPath(root, name);
-    try {
-      const stat = await vscode4.workspace.fs.stat(directUri);
-      if (stat.type & vscode4.FileType.File) {
-        return this._readAttached(directUri, workspaceFolder);
-      }
-    } catch {
-    }
-    const basename3 = path3.posix.basename(name);
-    const matches = await vscode4.workspace.findFiles(
-      `**/${basename3}`,
-      "**/{node_modules,dist,.git,.hypercursor}/**",
-      30
-    );
-    const filtered = name.includes("/") ? matches.filter((uri) => this._toRelative(uri, workspaceFolder).replace(/\\/g, "/").endsWith(name)) : matches;
-    if (filtered.length === 0) {
-      vscode4.window.showWarningMessage(`No file found matching "${name}".`);
-      return void 0;
-    }
-    if (filtered.length === 1) {
-      return this._readAttached(filtered[0], workspaceFolder);
-    }
-    const picked = await vscode4.window.showQuickPick(
-      filtered.map((uri) => ({
-        label: path3.basename(uri.fsPath),
-        description: this._toRelative(uri, workspaceFolder),
-        uri
-      })),
-      { placeHolder: `Multiple files match "${name}". Choose one to grant access.` }
-    );
-    return picked ? this._readAttached(picked.uri, workspaceFolder) : void 0;
-  }
-  static async applyEdit(filePath, content) {
-    const workspaceFolder = vscode4.workspace.workspaceFolders?.[0];
-    if (!workspaceFolder) {
-      vscode4.window.showWarningMessage("Open a folder to apply file edits.");
-      return false;
-    }
-    const normalized = path3.posix.normalize(filePath.replace(/\\/g, "/").replace(/^\/+/, ""));
-    if (!normalized || normalized === ".") {
-      vscode4.window.showErrorMessage("Cannot apply edits without a file path.");
-      return false;
-    }
-    const workspaceRoot = path3.resolve(workspaceFolder.uri.fsPath);
-    const candidatePath = path3.resolve(workspaceRoot, normalized);
-    const relativeCandidate = path3.relative(workspaceRoot, candidatePath);
-    if (relativeCandidate === ".." || relativeCandidate.startsWith(`..${path3.sep}`) || path3.isAbsolute(relativeCandidate)) {
-      vscode4.window.showErrorMessage("Cannot apply edits outside the current workspace.");
-      return false;
-    }
-    let uri = vscode4.Uri.file(candidatePath);
-    try {
-      await vscode4.workspace.fs.stat(uri);
-    } catch {
-      const matches = await vscode4.workspace.findFiles(
-        `**/${path3.posix.basename(normalized)}`,
-        "**/{node_modules,dist,.git}/**",
-        10
-      );
-      const exact = matches.find((m) => this._toRelative(m, workspaceFolder).replace(/\\/g, "/") === normalized);
-      if (exact) {
-        uri = exact;
-      } else if (matches.length === 1) {
-        uri = matches[0];
-      } else {
-        vscode4.window.showErrorMessage(`Cannot apply edit: file not found (${filePath}). Attach it first.`);
-        return false;
-      }
-    }
-    const encoder = new TextEncoder();
-    await vscode4.workspace.fs.writeFile(uri, encoder.encode(content.replace(/\r?\n$/, "") + "\n"));
-    const doc = await vscode4.workspace.openTextDocument(uri);
-    await vscode4.window.showTextDocument(doc, { preview: false, preserveFocus: true });
-    vscode4.window.showInformationMessage(`Applied edits to ${this._toRelative(uri, workspaceFolder)}`);
-    return true;
-  }
-  static formatForPrompt(files) {
-    if (files.length === 0) {
-      return "";
-    }
-    return files.map((file) => `Granted file access (${file.relativePath}):
-\`\`\`${file.languageId}
-${file.content}
-\`\`\``).join("\n\n");
-  }
-  static async _readAttached(uri, workspaceFolder) {
-    const bytes = await vscode4.workspace.fs.readFile(uri);
-    const content = Buffer.from(bytes).toString("utf-8");
-    const doc = await vscode4.workspace.openTextDocument(uri);
-    return {
-      name: path3.basename(uri.fsPath),
-      relativePath: this._toRelative(uri, workspaceFolder),
-      fsPath: uri.fsPath,
-      languageId: doc.languageId,
-      content
-    };
-  }
-  static _toRelative(uri, workspaceFolder) {
-    return path3.relative(workspaceFolder.uri.fsPath, uri.fsPath).replace(/\\/g, "/");
-  }
-};
-
-// src/providers/chatHtml.ts
-function getChatHtml(layout, logoUri) {
-  return `<!DOCTYPE html>
+`)}static async _readAttached(e,t){let s=await m.workspace.fs.readFile(e),o=Buffer.from(s).toString("utf-8"),i=await m.workspace.openTextDocument(e);return{name:w.basename(e.fsPath),relativePath:this._toRelative(e,t),fsPath:e.fsPath,languageId:i.languageId,content:o}}static _toRelative(e,t){return w.relative(t.uri.fsPath,e.fsPath).replace(/\\/g,"/")}};function me(r,e,t){return`<!DOCTYPE html>
 <html lang="en">
 <head>
     <meta charset="UTF-8">
@@ -609,34 +39,30 @@ function getChatHtml(layout, logoUri) {
     <title>HyperCursor</title>
     <style>
         :root {
-            --bg: var(--vscode-sideBar-background);
-            --fg: var(--vscode-foreground);
-            --muted: var(--vscode-descriptionForeground, rgba(255,255,255,.55));
-            --border: var(--vscode-widget-border, rgba(127,127,127,.28));
-            --accent: var(--vscode-button-background);
-            --accent-fg: var(--vscode-button-foreground);
-            --accent-hover: var(--vscode-button-hoverBackground);
-            --editor: var(--vscode-editor-background);
-            --input: var(--vscode-input-background);
-            --focus: var(--vscode-focusBorder);
+            --bg: var(--vscode-sideBar-background, #1e1e1e);
+            --fg: var(--vscode-foreground, #cccccc);
+            --muted: var(--vscode-descriptionForeground, rgba(255,255,255,0.55));
+            --border: var(--vscode-widget-border, rgba(127,127,127,0.2));
+            --accent: var(--vscode-button-background, #0e639c);
+            --accent-fg: var(--vscode-button-foreground, #ffffff);
+            --accent-hover: var(--vscode-button-hoverBackground, #1177bb);
+            --editor: var(--vscode-editor-background, #1e1e1e);
+            --input-bg: var(--vscode-input-background, #252526);
+            --input-fg: var(--vscode-input-foreground, #cccccc);
+            --input-border: var(--vscode-input-border, rgba(127,127,127,0.3));
+            --focus: var(--vscode-focusBorder, #007acc);
             --danger: var(--vscode-errorForeground, #f87171);
-            --radius: 10px;
-            --funk-cyan: #20E3B2;
-            --funk-blue: #29B6F6;
-            --funk-violet: #7C4DFF;
+            --radius: 6px;
         }
 
         * { box-sizing: border-box; margin: 0; padding: 0; }
-
-        html, body { height: 100%; }
+        html, body { height: 100%; width: 100%; overflow: hidden; }
 
         body {
-            font-family: var(--vscode-font-family, ui-sans-serif, system-ui, sans-serif);
-            font-size: 13px;
+            font-family: var(--vscode-editor-font-family, 'Cascadia Code', Consolas, 'Courier New', monospace);
+            font-size: 12px;
             color: var(--fg);
             background: var(--bg);
-            display: flex;
-            justify-content: center;
         }
 
         .app {
@@ -648,50 +74,52 @@ function getChatHtml(layout, logoUri) {
             min-height: 0;
         }
 
-        body.layout-panel {
-            background: var(--editor);
-        }
-
         body.layout-panel .app {
-            max-width: 880px;
+            max-width: 900px;
+            margin: 0 auto;
         }
 
+        /* Topbar */
         .topbar {
             display: flex;
             align-items: center;
+            justify-content: space-between;
             gap: 8px;
-            padding: 10px 12px;
+            padding: 8px 12px;
             border-bottom: 1px solid var(--border);
+            background: color-mix(in srgb, var(--bg) 95%, #ffffff 5%);
             flex-shrink: 0;
         }
 
         .brand {
+            display: flex;
+            flex-direction: column;
             min-width: 0;
-            flex: 1;
+            font-family: var(--vscode-editor-font-family, 'Cascadia Code', Consolas, 'Courier New', monospace);
         }
 
         .brand-name {
-            font-size: 11px;
-            font-weight: 650;
-            letter-spacing: 0.08em;
-            text-transform: uppercase;
-        }
-
-        .brand-sub {
-            font-size: 10px;
-            color: var(--muted);
-            margin-top: 1px;
+            font-size: 12.5px;
+            font-weight: 600;
+            color: var(--fg);
             white-space: nowrap;
             overflow: hidden;
             text-overflow: ellipsis;
+            font-family: var(--vscode-editor-font-family, 'Cascadia Code', Consolas, 'Courier New', monospace);
+        }
+
+        .brand-sub {
+            font-size: 9.5px;
+            color: var(--muted);
+            font-family: var(--vscode-editor-font-family, 'Cascadia Code', Consolas, 'Courier New', monospace);
         }
 
         .segment {
             display: inline-flex;
             padding: 2px;
             border: 1px solid var(--border);
-            border-radius: 8px;
-            background: color-mix(in srgb, var(--fg) 5%, transparent);
+            border-radius: var(--radius);
+            background: var(--input-bg);
             flex-shrink: 0;
         }
 
@@ -699,31 +127,38 @@ function getChatHtml(layout, logoUri) {
             border: 0;
             background: transparent;
             color: var(--muted);
-            padding: 4px 9px;
-            border-radius: 6px;
+            padding: 3px 10px;
+            border-radius: calc(var(--radius) - 2px);
             font-size: 11px;
-            font-weight: 600;
+            font-weight: 500;
             cursor: pointer;
+            transition: all 0.15s ease;
         }
 
         .segment button.active {
-            background: var(--editor);
-            color: var(--fg);
-            box-shadow: 0 1px 0 rgba(0,0,0,.2);
+            background: var(--accent);
+            color: var(--accent-fg);
+            font-weight: 600;
         }
 
-        .icon-row { display: flex; gap: 2px; flex-shrink: 0; }
+        .icon-row {
+            display: flex;
+            align-items: center;
+            gap: 2px;
+            flex-shrink: 0;
+        }
 
         .icon-btn {
-            width: 28px;
-            height: 28px;
+            width: 26px;
+            height: 26px;
             border: 0;
-            border-radius: 7px;
+            border-radius: var(--radius);
             background: transparent;
             color: var(--muted);
             cursor: pointer;
             display: grid;
             place-items: center;
+            transition: background 0.15s ease, color 0.15s ease;
         }
 
         .icon-btn:hover {
@@ -731,156 +166,139 @@ function getChatHtml(layout, logoUri) {
             color: var(--fg);
         }
 
-        .icon-btn svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.8; }
-
-        .model-row {
-            display: flex;
-            align-items: center;
-            gap: 8px;
-            padding: 8px 12px;
-            border-bottom: 1px solid var(--border);
-            flex-shrink: 0;
+        .icon-btn svg {
+            width: 14px;
+            height: 14px;
+            fill: none;
+            stroke: currentColor;
+            stroke-width: 1.8;
         }
 
-        .model-label {
-            font-size: 10px;
-            font-weight: 600;
-            color: var(--muted);
-            letter-spacing: 0.04em;
-            text-transform: uppercase;
-            white-space: nowrap;
-        }
-
-        select {
-            flex: 1;
-            min-width: 0;
-            height: 28px;
-            border: 1px solid var(--border);
-            border-radius: 8px;
-            background: var(--input);
-            color: var(--fg);
-            padding: 0 8px;
-            font-size: 12px;
-            outline: none;
-        }
-
-        select:focus { border-color: var(--focus); }
-
+        /* Thread & Messages */
         .thread {
             flex: 1;
             min-height: 0;
             position: relative;
             overflow: hidden;
+            display: flex;
+            flex-direction: column;
         }
 
         .messages {
-            height: 100%;
+            flex: 1;
             overflow-y: auto;
-            padding: 18px 14px 36px;
+            padding: 12px 14px 20px;
+            display: flex;
+            flex-direction: column;
+            gap: 14px;
         }
 
         .empty {
-            position: relative;
             display: flex;
             flex-direction: column;
             align-items: center;
             justify-content: center;
             text-align: center;
-            min-height: 78%;
+            height: 100%;
             color: var(--muted);
-            padding: 28px 16px;
-            gap: 10px;
-            overflow: hidden;
-            isolation: isolate;
+            padding: 24px;
+            gap: 8px;
         }
 
-        .empty::before, .empty::after { display: none; }
-
         .empty-mark {
-            width: 64px;
-            height: 64px;
-            border-radius: 18px;
+            width: 130px;
+            height: 130px;
             display: grid;
             place-items: center;
-            margin-bottom: 4px;
-            background: color-mix(in srgb, var(--editor) 70%, #0b1220);
-            border: 1px solid color-mix(in srgb, var(--funk-cyan) 45%, var(--border));
-            box-shadow:
-                0 0 0 1px color-mix(in srgb, var(--funk-violet) 25%, transparent),
-                0 10px 28px rgba(0,0,0,.28),
-                0 0 24px color-mix(in srgb, var(--funk-cyan) 18%, transparent);
-            animation: logoPulse 3.6s ease-in-out infinite;
+            margin-bottom: 12px;
+            filter: drop-shadow(0 6px 14px rgba(0,0,0,0.35));
+            animation: stickerFloat 3s ease-in-out infinite;
         }
 
         .empty-mark img {
-            width: 42px;
-            height: 42px;
+            max-width: 100%;
+            max-height: 100%;
             object-fit: contain;
             display: block;
         }
 
-        @keyframes logoPulse {
-            0%, 100% { transform: translateY(0); box-shadow: 0 0 0 1px color-mix(in srgb, var(--funk-violet) 25%, transparent), 0 10px 28px rgba(0,0,0,.28), 0 0 24px color-mix(in srgb, var(--funk-cyan) 18%, transparent); }
-            50% { transform: translateY(-2px); box-shadow: 0 0 0 1px color-mix(in srgb, var(--funk-cyan) 35%, transparent), 0 14px 32px rgba(0,0,0,.32), 0 0 32px color-mix(in srgb, var(--funk-blue) 22%, transparent); }
-        }
-
-        .empty-kicker {
-            font-size: 10px;
-            font-weight: 700;
-            letter-spacing: 0.18em;
-            text-transform: uppercase;
-            color: var(--funk-cyan);
+        @keyframes stickerFloat {
+            0%, 100% { transform: translateY(0); }
+            50% { transform: translateY(-6px); }
         }
 
         .empty h2 {
-            font-size: 18px;
-            font-weight: 700;
-            letter-spacing: -0.02em;
+            font-size: 15px;
+            font-weight: 600;
             color: var(--fg);
+            margin-bottom: 6px;
         }
 
         .empty p {
-            font-size: 12px;
-            line-height: 1.6;
-            max-width: 260px;
+            font-size: 11.5px;
+            max-width: 240px;
+            line-height: 1.5;
         }
 
-        .msg { margin: 0 0 16px; }
-        .msg.user { display: flex; justify-content: flex-end; }
+        .msg {
+            display: flex;
+            flex-direction: column;
+            max-width: 100%;
+        }
+
+        .msg.user {
+            align-items: flex-end;
+        }
+
+        .msg.assistant {
+            align-items: flex-start;
+        }
 
         .bubble {
-            max-width: 100%;
-            line-height: 1.55;
+            line-height: 1.5;
+            font-size: 12.5px;
+            max-width: 90%;
+            word-wrap: break-word;
         }
 
         .msg.user .bubble {
-            max-width: 92%;
-            background: color-mix(in srgb, var(--accent) 18%, var(--editor));
-            border: 1px solid color-mix(in srgb, var(--accent) 35%, var(--border));
-            border-radius: 12px 12px 4px 12px;
-            padding: 8px 11px;
+            background: color-mix(in srgb, var(--accent) 25%, var(--input-bg));
+            border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--border));
+            border-radius: 12px 12px 2px 12px;
+            padding: 8px 12px;
+            color: var(--fg);
         }
 
-        .msg.assistant .bubble { color: var(--fg); }
+        .msg.assistant .bubble {
+            background: var(--input-bg);
+            border: 1px solid var(--border);
+            border-radius: 12px 12px 12px 2px;
+            padding: 10px 14px;
+            color: var(--fg);
+            width: 100%;
+        }
 
         .context-tag {
             font-size: 10px;
             color: var(--muted);
             margin-bottom: 4px;
+            display: flex;
+            align-items: center;
+            gap: 4px;
         }
 
         pre {
             background: var(--editor);
             border: 1px solid var(--border);
-            border-radius: 8px;
+            border-radius: 6px;
             padding: 10px;
-            margin: 10px 0;
+            margin: 8px 0;
             overflow-x: auto;
         }
 
         code {
-            font-family: var(--vscode-editor-font-family, ui-monospace, monospace);
-            font-size: 12px;
+            font-family: var(--vscode-editor-font-family, monospace);
+            font-size: 11.5px;
         }
 
         .code-actions {
@@ -888,148 +306,40 @@ function getChatHtml(layout, logoUri) {
             flex-wrap: wrap;
             justify-content: flex-end;
             gap: 6px;
-            margin-top: 8px;
+            margin-top: 6px;
         }
 
         .action-btn {
             border: 1px solid var(--border);
             background: transparent;
             color: var(--fg);
-            border-radius: 6px;
-            padding: 3px 8px;
-            font-size: 11px;
+            border-radius: 4px;
+            padding: 2px 8px;
+            font-size: 10.5px;
             cursor: pointer;
         }
 
-        .action-btn:hover { background: color-mix(in srgb, var(--fg) 8%, transparent); }
-        .apply-btn { border-color: color-mix(in srgb, var(--accent) 50%, var(--border)); }
+        .action-btn:hover { background: color-mix(in srgb, var(--fg) 10%, transparent); }
+        .apply-btn { border-color: color-mix(in srgb, var(--accent) 50%, var(--border)); color: var(--accent-hover); }
 
         .error-banner {
             border: 1px solid color-mix(in srgb, var(--danger) 40%, var(--border));
             background: color-mix(in srgb, var(--danger) 10%, transparent);
             color: var(--danger);
-            border-radius: 8px;
-            padding: 10px 12px;
-            font-size: 12px;
-            margin-bottom: 12px;
+            border-radius: 6px;
+            padding: 8px 12px;
+            font-size: 11.5px;
+            margin-bottom: 8px;
         }
 
-        .fish-pond {
-            position: absolute;
-            left: 0;
-            right: 0;
-            bottom: 0;
-            height: 56px;
-            overflow: hidden;
-            pointer-events: none;
-            z-index: 2;
-            opacity: .88;
-            mask-image: none;
-        }
-
-        .fish-pond.hidden { display: none; }
-
-        .fish-lane {
-            position: absolute;
-            left: -40px;
-            will-change: left, transform;
-        }
-
-        .fish-lane .fish {
-            width: 36px;
-            height: 18px;
-            display: block;
-            filter: drop-shadow(0 1px 1px rgba(0,0,0,.15));
-        }
-
-        .lane-a {
-            bottom: 28px;
-            animation: swimAcross 22s linear infinite;
-        }
-
-        .lane-b {
-            bottom: 10px;
-            animation: swimAcross 28s linear infinite reverse;
-            animation-delay: -8s;
-        }
-
-        .lane-b .fish { width: 28px; height: 14px; opacity: .85; }
-
-        .lane-c {
-            bottom: 38px;
-            animation: swimAcross 34s linear infinite;
-            animation-delay: -14s;
-        }
-
-        .lane-c .fish { width: 22px; height: 11px; opacity: .7; }
-        .lane-d, .lane-e, .lane-f, .lane-g { bottom: 0; }
-        .lane-d { animation: swimAcross 26s linear infinite reverse; animation-delay: -5s; }
-        .lane-e { animation: swimAcross 20s linear infinite; animation-delay: -11s; }
-        .lane-f { animation: swimAcross 32s linear infinite reverse; animation-delay: -17s; }
-        .lane-g { animation: swimAcross 24s linear infinite; animation-delay: -20s; }
-        .lane-d .fish { width: 30px; height: 15px; }
-        .lane-e .fish { width: 25px; height: 13px; }
-        .lane-f .fish { width: 42px; height: 21px; }
-        .lane-g .fish { width: 20px; height: 10px; }
-
-        .fish-swim {
-            transform-origin: 24px 12px;
-            animation: glide 2.4s ease-in-out infinite;
-        }
-
-        .fish-swim .tail {
-            transform-origin: 8px 12px;
-            animation: tailFlick 0.7s ease-in-out infinite;
-        }
-
-        .fish-swim .fin {
-            transform-origin: 24px 12px;
-            animation: finWave 1.1s ease-in-out infinite;
-        }
-
-        .lane-b .fish-swim { animation-duration: 2.8s; }
-        .lane-c .fish-swim { animation-duration: 3.2s; }
-
-        @keyframes swimAcross {
-            0% { left: -48px; transform: scaleX(1); }
-            46% { left: calc(100% - 4px); transform: scaleX(1); }
-            50% { left: calc(100% - 4px); transform: scaleX(-1); }
-            96% { left: -48px; transform: scaleX(-1); }
-            100% { left: -48px; transform: scaleX(1); }
-        }
-
-        @keyframes glide {
-            0%, 100% { transform: translateY(0) rotate(-2deg); }
-            50% { transform: translateY(-3px) rotate(2deg); }
-        }
-
-        @keyframes tailFlick {
-            0%, 100% { transform: rotate(-12deg) scaleX(.95); }
-            50% { transform: rotate(14deg) scaleX(1.05); }
-        }
-
-        @keyframes finWave {
-            0%, 100% { transform: rotate(-4deg); }
-            50% { transform: rotate(6deg); }
-        }
-
-        .composer {
-            flex-shrink: 0;
-            margin: 8px 10px 10px;
-            padding: 8px;
-            border: 1px solid var(--border);
-            border-radius: 12px;
-            background: var(--editor);
-        }
-
+        /* Message Queue */
         .message-queue {
             display: none;
-            flex-shrink: 0;
-            margin: 0 6px 6px;
-            padding: 7px 10px;
-            border: 1px solid #3a3b3c;
-            border-radius: 10px;
-            background: #202122;
+            margin: 0 8px 6px;
+            padding: 6px 10px;
+            border: 1px solid var(--border);
+            border-radius: var(--radius);
+            background: var(--input-bg);
         }
 
         .message-queue.visible { display: block; }
@@ -1038,38 +348,26 @@ function getChatHtml(layout, logoUri) {
             display: flex;
             align-items: center;
             justify-content: space-between;
-            color: #929292;
-            font-size: 11px;
+            color: var(--muted);
+            font-size: 10.5px;
             margin-bottom: 4px;
         }
 
         .queue-clear, .queue-remove {
             border: 0;
             background: transparent;
-            color: #858585;
+            color: var(--muted);
             cursor: pointer;
-            padding: 2px 4px;
         }
-
-        .queue-clear:hover, .queue-remove:hover { color: #d4d4d4; }
+        .queue-clear:hover, .queue-remove:hover { color: var(--fg); }
 
         .queue-item {
             display: flex;
             align-items: center;
-            gap: 7px;
-            min-width: 0;
-            padding: 4px 0;
-            color: #c7c7c7;
-            font-size: 12px;
-        }
-
-        .queue-item::before {
-            content: "";
-            width: 5px;
-            height: 5px;
-            flex: 0 0 5px;
-            border-radius: 50%;
-            background: #858585;
+            gap: 6px;
+            font-size: 11px;
+            color: var(--fg);
+            padding: 2px 0;
         }
 
         .queue-text {
@@ -1077,11 +375,23 @@ function getChatHtml(layout, logoUri) {
             overflow: hidden;
             text-overflow: ellipsis;
             white-space: nowrap;
+            flex: 1;
         }
 
-        .queue-remove { margin-left: auto; font-size: 16px; line-height: 1; }
+        /* Composer Footer */
+        .composer {
+            flex-shrink: 0;
+            margin: 0 8px 10px;
+            padding: 8px;
+            border: 1px solid var(--border);
+            border-radius: 10px;
+            background: var(--input-bg);
+            display: flex;
+            flex-direction: column;
+            gap: 6px;
+        }
 
-        .chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 2px 6px; }
+        .chips { display: flex; flex-wrap: wrap; gap: 4px; }
 
         .file-chip {
             display: inline-flex;
@@ -1089,199 +399,234 @@ function getChatHtml(layout, logoUri) {
             gap: 4px;
             font-size: 10px;
             padding: 2px 8px;
-            border-radius: 999px;
+            border-radius: 12px;
             border: 1px solid var(--border);
-            color: var(--muted);
+            background: color-mix(in srgb, var(--fg) 5%, transparent);
+            color: var(--fg);
         }
 
         .file-chip button {
             border: 0;
             background: none;
-            color: inherit;
+            color: var(--muted);
             cursor: pointer;
+            font-size: 12px;
+            line-height: 1;
         }
+        .file-chip button:hover { color: var(--danger); }
 
         textarea {
             width: 100%;
+            min-height: 44px;
+            max-height: 140px;
             border: 0;
-            resize: none;
+            resize: vertical;
             outline: none;
             background: transparent;
-            color: var(--fg);
-            font: inherit;
-            height: 64px;
-            padding: 4px 6px 8px;
+            color: var(--input-fg);
+            font-family: inherit;
+            font-size: 12.5px;
+            line-height: 1.45;
+            padding: 4px 6px;
         }
+
+        textarea::placeholder {
+            color: var(--muted);
+        }
+
+        .file-access { display: none; }
+        .file-access.open { display: block; margin-bottom: 4px; }
+        .file-access input {
+            width: 100%;
+            height: 28px;
+            padding: 0 8px;
+            border: 1px solid var(--focus);
+            border-radius: var(--radius);
+            background: var(--editor);
+            color: var(--fg);
+            font-size: 11.5px;
+            outline: none;
+        }
+        .file-access small { font-size: 10px; color: var(--muted); margin-top: 2px; display: block; }
 
         .composer-bar {
             display: flex;
             align-items: center;
             gap: 6px;
+            width: 100%;
         }
 
         .ghost {
             border: 1px solid var(--border);
             background: transparent;
             color: var(--fg);
-            border-radius: 7px;
-            height: 28px;
+            border-radius: 6px;
+            height: 26px;
             padding: 0 8px;
-            font-size: 11px;
+            font-size: 10.5px;
+            font-family: var(--vscode-editor-font-family, 'Cascadia Code', Consolas, 'Courier New', monospace);
+            cursor: pointer;
+            display: inline-flex;
+            align-items: center;
+            gap: 4px;
+            white-space: nowrap;
+        }
+
+        .ghost:hover {
+            background: color-mix(in srgb, var(--fg) 8%, transparent);
+        }
+
+        .permission-wrap {
+            position: relative;
+        }
+
+        .permission-menu {
+            display: none;
+            position: absolute;
+            left: 0;
+            bottom: 32px;
+            width: 230px;
+            padding: 4px;
+            background: var(--input-bg);
+            border: 1px solid var(--border);
+            border-radius: 8px;
+            box-shadow: 0 4px 16px rgba(0,0,0,0.3);
+            z-index: 20;
+        }
+
+        .permission-menu.open { display: block; }
+
+        .permission-option {
+            display: block;
+            width: 100%;
+            padding: 6px 8px;
+            border: 0;
+            border-radius: 4px;
+            background: transparent;
+            color: var(--fg);
+            text-align: left;
             cursor: pointer;
         }
 
-        .ghost:hover { background: color-mix(in srgb, var(--fg) 8%, transparent); }
+        .permission-option:hover, .permission-option.selected {
+            background: color-mix(in srgb, var(--accent) 20%, transparent);
+        }
 
-        .terminal-btn { display: grid; place-items: center; }
-        .terminal-btn::before { display: none; }
-        .terminal-btn svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.8; }
+        .permission-option strong { display: block; font-size: 11px; }
+        .permission-option small { display: block; font-size: 9.5px; color: var(--muted); }
 
-        .context-toggle {
-            display: flex;
-            align-items: center;
-            gap: 5px;
-            font-size: 11px;
-            color: var(--muted);
+        .model-picker {
+            position: relative;
+            flex: 0 1 auto;
+            max-width: 160px;
+            min-width: 90px;
+        }
+
+        .composer-model {
+            width: 100%;
+            height: 26px;
+            padding: 0 8px;
+            border: 1px solid var(--border);
+            border-radius: 6px;
+            background: transparent;
+            color: var(--fg);
+            font-size: 10.5px;
+            font-family: var(--vscode-editor-font-family, 'Cascadia Code', Consolas, 'Courier New', monospace);
+            text-align: left;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
             cursor: pointer;
-            user-select: none;
+        }
+
+        .composer-model:hover {
+            border-color: var(--focus);
+        }
+
+        .model-menu {
+            display: none;
+            position: absolute;
+            right: 0;
+            bottom: 32px;
+            width: 220px;
+            max-height: 200px;
+            overflow-y: auto;
+            padding: 4px;
+            background: var(--input-bg);
+            border: 1px solid var(--border);
+            border-radius: 6px;
+            box-shadow: 0 4px 16px rgba(0,0,0,0.3);
+            z-index: 20;
+        }
+
+        .model-menu.open { display: block; }
+
+        .model-option {
+            display: block;
+            width: 100%;
+            padding: 6px 8px;
+            border: 0;
+            border-radius: 4px;
+            background: transparent;
+            color: var(--fg);
+            font-size: 11px;
+            text-align: left;
+            cursor: pointer;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+
+        .model-option:hover, .model-option.selected {
+            background: var(--accent);
+            color: var(--accent-fg);
         }
 
         .send {
-            margin-left: auto;
-            width: 30px;
-            height: 30px;
-            padding: 0;
-            border: 1px solid var(--border);
+            width: 28px;
+            height: 28px;
+            border: 0;
             border-radius: 50%;
             background: var(--accent);
             color: var(--accent-fg);
             cursor: pointer;
             display: grid;
             place-items: center;
+            flex-shrink: 0;
+            margin-left: auto;
+            transition: background 0.15s ease;
         }
 
         .send:hover { background: var(--accent-hover); }
-        .send svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+        .send svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2.2; }
+
+        .active-file-toggle {
+            display: inline-flex;
+            align-items: center;
+            gap: 4px;
+            font-size: 11px;
+            color: var(--muted);
+            cursor: pointer;
+        }
 
         .typing-dots span {
             display: inline-block;
-            width: 5px;
-            height: 5px;
-            margin-right: 3px;
+            width: 4px;
+            height: 4px;
+            margin-right: 2px;
             border-radius: 50%;
             background: var(--muted);
             animation: typing 1.4s infinite ease-in-out both;
         }
-
         .typing-dots span:nth-child(1) { animation-delay: -0.32s; }
         .typing-dots span:nth-child(2) { animation-delay: -0.16s; }
-
         @keyframes typing {
-            0%, 80%, 100% { transform: scale(0.4); opacity: .4; }
+            0%, 80%, 100% { transform: scale(0.4); opacity: 0.4; }
             40% { transform: scale(1); opacity: 1; }
         }
-
-        /* Flat sky-blue aquarium skin. */
-        :root { --bg: #252526; --editor: #1e1e1e; --input: #2d2d30; --fg: #d4d4d4; --muted: #969696; --border: #454545; --accent: #5a5a5a; --accent-fg: #ffffff; --accent-hover: #6a6a6a; --focus: #888888; }
-        body, body.layout-panel { background: #252526; color: #d4d4d4; font-family: var(--vscode-font-family, "Segoe UI", Arial, sans-serif); }
-        .app { background: #252526; }
-        .topbar { padding: 7px 9px; background: #333333; border-bottom: 1px solid #505050; }
-        .brand-sub, .model-row, .model-label { display: none; }
-        .brand-name { text-transform: none; letter-spacing: 0; font-size: 13px; color: #d4d4d4; }
-        button, select, textarea { font-family: inherit; }
-        .segment button, .icon-btn, .ghost, .action-btn { border-radius: 3px; }
-        .model-row { padding: 4px 8px; }
-        .thread { background: #252526; }
-        .messages { padding: 10px 8px 36px; }
-        .empty { min-height: 78%; }
-        .empty::before, .empty::after { display: none; }
-        .empty-mark, .empty-kicker, .empty h2, .empty p { display: none; }
-        .fish-pond { display: none; }
-        .composer { background: #333333; border-color: #505050; border-radius: 3px; }
-        textarea, select { color: #d4d4d4; background: #2d2d30; border-color: #505050; border-radius: 3px; }
-        .send { background: #d4d4d4; color: #1e1e1e; border-color: #707070; }
-        .send:hover { background: #ffffff; }
-
-        /* Reference-inspired conversation layout. */
-        body, body.layout-panel { background: #171819; color: #c7c7c7; }
-        .app, .thread { background: #171819; }
-        .topbar { height: 58px; padding: 0 8px; background: #171819; border: 0; }
-        .topbar::before { content: "\u2039"; color: #858585; font-size: 28px; line-height: 1; margin-right: 6px; }
-        .brand-name { color: #c7c7c7; font-size: 16px; font-weight: 400; }
-        .segment { display: none; }
-        .icon-row { margin-left: auto; gap: 4px; }
-        .icon-btn { width: 30px; height: 30px; color: #858585; background: transparent; border: 0; }
-        .icon-btn:hover { background: #262728; color: #d5d5d5; }
-        .model-row { display: none; }
-        .model-row .model-label { display: none; }
-        .model-row select { flex: 1; width: 100%; height: 30px; padding: 0 8px; font-size: 12px; }
-        .messages { padding: 22px 14px 150px; }
-        .msg { margin-bottom: 22px; }
-        .msg.user .bubble { max-width: 82%; padding: 12px 16px; color: #d4d4d4; background: #242526; border: 0; border-radius: 22px; line-height: 1.5; }
-        .msg.assistant .bubble { color: #c7c7c7; line-height: 1.65; }
-        .context-tag { color: #777; }
-        pre { background: #202122; border-color: #38393a; border-radius: 12px; }
-        .composer { position: relative; height: 108px; min-height: 108px; margin: 0 6px 8px; padding: 9px 12px 7px; background: #171819; border: 1px solid #3a3b3c; border-radius: 24px; overflow: visible; }
-        textarea { height: 44px; padding: 2px 6px 6px; background: transparent; border: 0; color: #d4d4d4; font-size: 16px; }
-        textarea::placeholder { color: #5f6061; }
-        .composer-bar {
-            display: grid;
-            grid-template-columns: 30px 30px 30px minmax(0, 1fr) 34px;
-            align-items: center;
-            min-width: 0;
-            min-height: 30px;
-            gap: 8px;
-        }
-        .ghost { width: 30px; height: 30px; padding: 0; border: 0; background: transparent; color: #a8a8a8; font-size: 0; }
-        .ghost::before { content: "+"; font-size: 28px; font-weight: 200; line-height: 25px; }
-        .ghost:hover { background: #242526; color: #e0e0e0; }
-        .context-toggle { width: 30px; height: 30px; font-size: 0; color: #a8a8a8; }
-        .context-toggle input { display: none; }
-        .context-toggle::before { content: "\u270B"; font-size: 17px; filter: grayscale(1); opacity: .75; }
-        .send { width: 34px; height: 34px; margin-left: 0; border: 0; background: #777879; color: #171819; }
-        .send:hover { background: #a7a7a7; }
-        .send svg { width: 17px; height: 17px; }
-        .permission-wrap { position: relative; }
-        .permission-menu { display: none; position: absolute; left: 0; bottom: 38px; width: min(250px, calc(100vw - 20px)); max-height: 190px; overflow-y: auto; padding: 4px; background: #202122; border: 1px solid #414243; border-radius: 8px; box-shadow: 0 8px 24px rgba(0,0,0,.35); z-index: 10; }
-        .permission-menu.open { display: block; }
-        .permission-option { display: grid; grid-template-columns: 22px 1fr 16px; align-items: center; gap: 4px; width: 100%; padding: 5px 6px; border: 0; border-radius: 5px; background: transparent; color: #d0d0d0; text-align: left; cursor: pointer; }
-        .permission-option:hover { background: #2b2c2d; }
-        .permission-option strong { display: block; font-size: 12px; font-weight: 400; }
-        .permission-option small { display: block; margin-top: 1px; color: #969696; font-size: 10px; line-height: 1.25; }
-        .permission-option.selected::after { content: "\u2713"; color: #bdbdbd; font-size: 16px; }
-        .permission-option.full strong, .permission-option.full small { color: #d1a900; }
-        .permission-wrap .context-toggle { width: 30px; padding: 0; border: 0; background: transparent; color: #858585; }
-        .permission-wrap .context-toggle::before { display: none; }
-        .permission-wrap .context-toggle span { display: none; }
-        .permission-wrap .context-toggle::after { display: none; }
-        .permission-icon { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
-        .permission-wrap .context-toggle .permission-icon { display: block; }
-        .permission-option > .permission-symbol { display: grid; place-items: center; font-size: inherit; color: #aaa; }
-        .permission-option > .permission-symbol::after { content: none; }
-        .permission-option > .permission-symbol .permission-icon { width: 16px; height: 16px; }
-        .permission-option > span:first-child { font-size: 0; }
-        .permission-option > span:first-child::after { font-size: 14px; }
-        .permission-option:nth-child(1) > span:first-child::after { content: "\\270b"; }
-        .permission-option:nth-child(2) > span:first-child::after { content: "\\2713"; }
-        .permission-option:nth-child(3) > span:first-child::after { content: "\\26a0"; }
-        .active-file-toggle { display: none; }
-        .model-picker { position: relative; min-width: 0; }
-        .composer-model { width: 100%; height: 30px; padding: 0 6px; overflow: hidden; border: 0; background: #171819; color: #b8b8b8; font-size: 12px; text-align: left; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
-        .model-menu { display: none; position: absolute; right: 0; bottom: 36px; width: 210px; max-height: 220px; overflow-y: auto; padding: 4px; background: #202122; border: 1px solid #414243; border-radius: 5px; box-shadow: 0 8px 24px rgba(0,0,0,.4); z-index: 11; }
-        .model-menu.open { display: block; }
-        .model-option { display: block; width: 100%; padding: 8px 9px; border: 0; border-radius: 3px; background: transparent; color: #d0d0d0; text-align: left; cursor: pointer; }
-        .model-option:hover, .model-option.selected { background: #303132; color: #fff; }
-        .file-access { display: none; margin: -2px 0 6px; }
-        .file-access.open { display: block; }
-        .file-access input { width: 100%; height: 34px; padding: 0 9px; border: 1px solid #4c4d4e; border-radius: 5px; background: #202122; color: #d4d4d4; font-size: 14px; }
-        .file-access input::placeholder { color: #626364; }
-        .file-access small { display: block; padding: 5px 8px 0; color: #b7b7b7; font-size: 12px; }
-        .file-chip { background: #252627; border-color: #454647; color: #aaa; border-radius: 12px; }
-        .fish-pond { display: none; }
-        .message-queue { background: #202122; }
     </style>
 </head>
-<body class="layout-${layout}">
+<body class="layout-${r}">
     <div class="app">
         <header class="topbar">
             <div class="brand">
@@ -1293,9 +638,9 @@ function getChatHtml(layout, logoUri) {
                 <button class="mode-btn active" data-mode="code" id="codeModeBtn">Code</button>
             </div>
             <div class="icon-row">
-                ${layout === "sidebar" ? `<button class="icon-btn" id="popoutBtn" title="Open floating window">
+                ${r==="sidebar"?`<button class="icon-btn" id="popoutBtn" title="Open floating window">
                     <svg viewBox="0 0 24 24"><path d="M14 5h5v5M19 5l-9 9"/><path d="M19 13v5a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1h5"/></svg>
-                </button>` : ""}
+                </button>`:""}
                 <button class="icon-btn" id="refreshBtn" title="Refresh models">
                     <svg viewBox="0 0 24 24"><path d="M4 12a8 8 0 0 1 14.2-5.1L20 8"/><path d="M20 4v4h-4"/><path d="M20 12a8 8 0 0 1-14.2 5.1L4 16"/><path d="M4 20v-4h4"/></svg>
                 </button>
@@ -1308,16 +653,12 @@ function getChatHtml(layout, logoUri) {
             </div>
         </header>
 
-        <div class="model-row">
-            <span class="model-label">Model</span>
-            <select id="modelSelectLegacy" title="Model for the current mode">
-                <option value="">Loading models\u2026</option>
-            </select>
-        </div>
-
         <div class="thread">
             <div class="messages" id="chatContainer">
                 <div class="empty" id="emptyState">
+                    ${t?`<div class="empty-mark"><img id="stickerImg" src="${t}" onload="removeWhiteBackground(this)" alt="Sticker" /></div>`:""}
+                    <h2>HyperCursor</h2>
+                    <p>Ask questions, edit code, or plan architecture with your local LLM.</p>
                 </div>
             </div>
         </div>
@@ -1329,35 +670,27 @@ function getChatHtml(layout, logoUri) {
             <textarea id="promptInput" placeholder="Ask about this file or your code..."></textarea>
             <div class="file-access" id="fileAccess">
                 <input id="fileAccessInput" placeholder="e.g. extension.ts or src/providers/chatViewProvider.ts" />
-                <small>Grant the model access to a file. Press Enter to confirm or Escape to cancel.</small>
+                <small>Grant file access. Press Enter to confirm or Escape to cancel.</small>
             </div>
             <div class="composer-bar">
-                <button class="ghost" id="attachBtn" title="Grant file access by name">Attach</button>
-                <button class="ghost terminal-btn" id="terminalBtn" title="Copy last terminal output into chat" aria-label="Copy last terminal output into chat">
-                    <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="m7 9 3 3-3 3M12 15h5"/></svg>
-                </button>
+                <button class="ghost" id="attachBtn" title="Grant file access by name">+ Attach</button>
+                <button class="ghost" id="terminalBtn" title="Copy last terminal output into chat">&gt;_ Terminal</button>
                 <div class="permission-wrap">
-                    <button class="context-toggle" id="permissionBtn" title="Permissions" aria-label="Permissions">
-                        <svg class="permission-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 12V5.5a1.5 1.5 0 0 1 3 0V11"/><path d="M11 11V4a1.5 1.5 0 0 1 3 0v7"/><path d="M14 11V5.5a1.5 1.5 0 0 1 3 0v7"/><path d="M17 12V8a1.5 1.5 0 0 1 3 0v7.5a5.5 5.5 0 0 1-5.5 5.5h-1A5.5 5.5 0 0 1 8 15.5V12l-1.2-1.2a1.5 1.5 0 0 0-2.1 2.1l3.6 3.6"/></svg>
-                    </button>
+                    <button class="ghost" id="permissionBtn" title="Permissions">\u270B Permissions</button>
                     <div class="permission-menu" id="permissionMenu">
                         <button class="permission-option selected" data-permission="ask">
-                            <span class="permission-symbol"><svg class="permission-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 12V5.5a1.5 1.5 0 0 1 3 0V11"/><path d="M11 11V4a1.5 1.5 0 0 1 3 0v7"/><path d="M14 11V5.5a1.5 1.5 0 0 1 3 0v7"/><path d="M17 12V8a1.5 1.5 0 0 1 3 0v7.5a5.5 5.5 0 0 1-5.5 5.5h-1A5.5 5.5 0 0 1 8 15.5V12l-1.2-1.2a1.5 1.5 0 0 0-2.1 2.1l3.6 3.6"/></svg></span><span><strong>Ask for approval</strong><small>Always ask to edit external files and use the internet</small></span>
+                            <strong>Ask for approval</strong><small>Ask before editing files</small>
                         </button>
                         <button class="permission-option" data-permission="approve">
-                            <span>\u25C9</span><span><strong>Approve for me</strong><small>Only ask for actions detected as potentially unsafe</small></span>
+                            <strong>Approve for me</strong><small>Auto-approve safe actions</small>
                         </button>
-                        <button class="permission-option full" data-permission="full">
-                            <span>!</span><span><strong>Full access</strong><small>Unrestricted access to files granted to HyperCursor</small></span>
+                        <button class="permission-option" data-permission="full">
+                            <strong>Full access</strong><small>Unrestricted access</small>
                         </button>
                     </div>
                 </div>
-                <label class="context-toggle active-file-toggle">
-                    <input type="checkbox" id="includeContext" checked />
-                    <span>Active file</span>
-                </label>
                 <div class="model-picker">
-                    <button id="modelSelect" class="composer-model" title="Choose a model for the current mode">Loading models...</button>
+                    <button id="modelSelect" class="composer-model" title="Choose a model">Select model...</button>
                     <div id="modelMenu" class="model-menu"></div>
                 </div>
                 <button class="send" id="sendBtn" aria-label="Send message" title="Send message">
@@ -1372,7 +705,6 @@ function getChatHtml(layout, logoUri) {
         const chatContainer = document.getElementById('chatContainer');
         const promptInput = document.getElementById('promptInput');
         const sendBtn = document.getElementById('sendBtn');
-        const includeContext = document.getElementById('includeContext');
         const modelSelect = document.getElementById('modelSelect');
         const modelMenu = document.getElementById('modelMenu');
         const clearBtn = document.getElementById('clearBtn');
@@ -1400,24 +732,99 @@ function getChatHtml(layout, logoUri) {
             if (emptyState) emptyState.style.display = 'none';
         }
 
-        function showEmpty(text) {
+        function removeWhiteBackground(imgEl) {
+            if (!imgEl || imgEl.getAttribute('data-bg-removed')) return;
+            const src = imgEl.src || '';
+            if (/.gif(?.*)?$/i.test(src)) return; // Preserve animated GIF playback
+            try {
+                const canvas = document.createElement('canvas');
+                const ctx = canvas.getContext('2d');
+                const img = new Image();
+                img.crossOrigin = 'anonymous';
+                img.onload = function() {
+                    canvas.width = img.naturalWidth || img.width || 120;
+                    canvas.height = img.naturalHeight || img.height || 120;
+                    if (!canvas.width || !canvas.height) return;
+                    ctx.drawImage(img, 0, 0);
+                    const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+                    const data = imgData.data;
+                    for (let i = 0; i < data.length; i += 4) {
+                        const r = data[i], g = data[i+1], b = data[i+2];
+                        if (r > 230 && g > 230 && b > 230) {
+                            data[i+3] = 0; // Transparent
+                        }
+                    }
+                    ctx.putImageData(imgData, 0, 0);
+                    imgEl.src = canvas.toDataURL('image/png');
+                    imgEl.setAttribute('data-bg-removed', 'true');
+                };
+                img.src = imgEl.src;
+            } catch (e) {
+                // Fallback
+            }
+        }
+
+        const spongebobUri = "${t||""}";
+        function showEmpty() {
             chatContainer.innerHTML = '';
             const el = document.createElement('div');
             el.className = 'empty';
             el.id = 'emptyState';
-            el.innerHTML = '';
+            const imgHtml = spongebobUri ? '<div class="empty-mark"><img id="stickerImg" src="' + spongebobUri + '" onload="removeWhiteBackground(this)" alt="Sticker" /></div>' : '';
+            el.innerHTML = imgHtml + '<h2>HyperCursor</h2><p>Ask questions, edit code, or plan architecture with your local LLM.</p>';
             chatContainer.appendChild(el);
+            const imgEl = el.querySelector('#stickerImg');
+            if (imgEl) removeWhiteBackground(imgEl);
         }
+
+        let pastedImages = [];
+
+        function renderImageChips() {
+            attachedFiles.querySelectorAll('.image-chip').forEach((el) => el.remove());
+            pastedImages.forEach((imgSrc, idx) => {
+                const chip = document.createElement('div');
+                chip.className = 'file-chip image-chip';
+                chip.innerHTML = '<img src="' + imgSrc + '" style="width: 18px; height: 18px; object-fit: cover; border-radius: 3px;" /> <span>Pasted Image</span> <button type="button">\xD7</button>';
+                chip.querySelector('button').onclick = () => {
+                    pastedImages.splice(idx, 1);
+                    renderImageChips();
+                };
+                attachedFiles.appendChild(chip);
+            });
+        }
+
+        promptInput.addEventListener('paste', (e) => {
+            const items = e.clipboardData && e.clipboardData.items;
+            if (!items) return;
+            for (let i = 0; i < items.length; i++) {
+                const item = items[i];
+                if (item.type.indexOf('image') !== -1) {
+                    e.preventDefault();
+                    const blob = item.getAsFile();
+                    if (!blob) continue;
+                    const reader = new FileReader();
+                    reader.onload = (event) => {
+                        const base64 = event.target.result;
+                        pastedImages.push(base64);
+                        renderImageChips();
+                    };
+                    reader.readAsDataURL(blob);
+                }
+            }
+        });
 
         function sendMessage() {
             const text = promptInput.value.trim();
-            if (!text) return;
+            if (!text && pastedImages.length === 0) return;
             vscode.postMessage({
                 type: 'sendMessage',
                 text: text,
-                includeContext: includeContext.checked
+                images: pastedImages,
+                includeContext: true
             });
             promptInput.value = '';
+            pastedImages = [];
+            renderImageChips();
         }
 
         function renderQueue(items) {
@@ -1467,60 +874,70 @@ function getChatHtml(layout, logoUri) {
         }
 
         sendBtn.addEventListener('click', sendMessage);
-        permissionBtn.addEventListener('click', (e) => {
-            e.stopPropagation();
-            permissionMenu.classList.toggle('open');
-        });
-        permissionOptions.forEach((option) => {
-            option.addEventListener('click', () => {
-                permissionOptions.forEach((item) => item.classList.remove('selected'));
-                option.classList.add('selected');
-                permissionMenu.classList.remove('open');
-                vscode.postMessage({ type: 'setPermissionMode', mode: option.getAttribute('data-permission') });
+        if (permissionBtn && permissionMenu) {
+            permissionBtn.addEventListener('click', (e) => {
+                e.stopPropagation();
+                permissionMenu.classList.toggle('open');
             });
+            permissionOptions.forEach((option) => {
+                option.addEventListener('click', () => {
+                    permissionOptions.forEach((item) => item.classList.remove('selected'));
+                    option.classList.add('selected');
+                    permissionMenu.classList.remove('open');
+                    vscode.postMessage({ type: 'setPermissionMode', mode: option.getAttribute('data-permission') });
+                });
+            });
+        }
+        document.addEventListener('click', () => {
+            if (permissionMenu) permissionMenu.classList.remove('open');
+            if (modelMenu) modelMenu.classList.remove('open');
         });
-        document.addEventListener('click', () => permissionMenu.classList.remove('open'));
-        modelSelect.addEventListener('click', (e) => {
-            e.stopPropagation();
-            modelMenu.classList.toggle('open');
-        });
-        document.addEventListener('click', () => modelMenu.classList.remove('open'));
+        if (modelSelect && modelMenu) {
+            modelSelect.addEventListener('click', (e) => {
+                e.stopPropagation();
+                modelMenu.classList.toggle('open');
+            });
+        }
         promptInput.addEventListener('keydown', (e) => {
             if (e.key === 'Enter' && !e.shiftKey) {
                 e.preventDefault();
                 sendMessage();
             }
         });
-        clearBtn.addEventListener('click', () => vscode.postMessage({ type: 'clearHistory' }));
-        refreshBtn.addEventListener('click', () => vscode.postMessage({ type: 'refreshModels' }));
-        settingsBtn.addEventListener('click', () => vscode.postMessage({ type: 'openSettings' }));
-        attachBtn.addEventListener('click', () => {
-            fileAccess.classList.add('open');
-            fileAccessInput.focus();
-        });
-        terminalBtn.addEventListener('click', () => vscode.postMessage({ type: 'copyTerminalOutput' }));
-        fileAccessInput.addEventListener('keydown', (e) => {
-            if (e.key === 'Escape') {
-                fileAccess.classList.remove('open');
-                fileAccessInput.value = '';
-            } else if (e.key === 'Enter') {
-                e.preventDefault();
-                const path = fileAccessInput.value.trim();
-                if (path) vscode.postMessage({ type: 'attachFilePath', path });
-                fileAccess.classList.remove('open');
-                fileAccessInput.value = '';
-            }
-        });
+        if (clearBtn) clearBtn.addEventListener('click', () => vscode.postMessage({ type: 'clearHistory' }));
+        if (refreshBtn) refreshBtn.addEventListener('click', () => vscode.postMessage({ type: 'refreshModels' }));
+        if (settingsBtn) settingsBtn.addEventListener('click', () => vscode.postMessage({ type: 'openSettings' }));
+        if (attachBtn && fileAccess && fileAccessInput) {
+            attachBtn.addEventListener('click', () => {
+                fileAccess.classList.add('open');
+                fileAccessInput.focus();
+            });
+            fileAccessInput.addEventListener('keydown', (e) => {
+                if (e.key === 'Escape') {
+                    fileAccess.classList.remove('open');
+                    fileAccessInput.value = '';
+                } else if (e.key === 'Enter') {
+                    e.preventDefault();
+                    const path = fileAccessInput.value.trim();
+                    if (path) vscode.postMessage({ type: 'attachFilePath', path });
+                    fileAccess.classList.remove('open');
+                    fileAccessInput.value = '';
+                }
+            });
+        }
+        if (terminalBtn) terminalBtn.addEventListener('click', () => vscode.postMessage({ type: 'copyTerminalOutput' }));
         if (popoutBtn) popoutBtn.addEventListener('click', () => vscode.postMessage({ type: 'openFloating' }));
-        planModeBtn.addEventListener('click', () => vscode.postMessage({ type: 'setMode', mode: 'plan' }));
-        codeModeBtn.addEventListener('click', () => vscode.postMessage({ type: 'setMode', mode: 'code' }));
+        if (planModeBtn) planModeBtn.addEventListener('click', () => vscode.postMessage({ type: 'setMode', mode: 'plan' }));
+        if (codeModeBtn) codeModeBtn.addEventListener('click', () => vscode.postMessage({ type: 'setMode', mode: 'code' }));
+
         function setModeUi(mode) {
-            planModeBtn.classList.toggle('active', mode === 'plan');
-            codeModeBtn.classList.toggle('active', mode === 'code');
-            modelLabel.textContent = mode === 'plan' ? 'Plan model' : 'Code model';
+            if (planModeBtn) planModeBtn.classList.toggle('active', mode === 'plan');
+            if (codeModeBtn) codeModeBtn.classList.toggle('active', mode === 'code');
+            if (modelLabel) modelLabel.textContent = mode === 'plan' ? 'Plan model' : 'Code model';
         }
 
         function renderAttached(files) {
+            if (!attachedFilesEl) return;
             attachedFilesEl.innerHTML = '';
             (files || []).forEach((f) => {
                 const chip = document.createElement('span');
@@ -1551,6 +968,7 @@ function getChatHtml(layout, logoUri) {
             const message = event.data;
             switch (message.type) {
                 case 'modelList':
+                    if (!modelMenu || !modelSelect) break;
                     modelMenu.innerHTML = '';
                     if (message.mode) setModeUi(message.mode);
                     const models = (message.models && message.models.length) ? message.models : [message.currentModel];
@@ -1568,7 +986,7 @@ function getChatHtml(layout, logoUri) {
                         });
                         modelMenu.appendChild(option);
                     });
-                    modelSelect.textContent = message.currentModel || 'No models available';
+                    modelSelect.textContent = message.currentModel || models[0] || 'Select model...';
                     break;
                 case 'uiState':
                     setModeUi(message.mode);
@@ -1584,11 +1002,8 @@ function getChatHtml(layout, logoUri) {
                     break;
                 case 'terminalOutput':
                     promptInput.value = (promptInput.value.trim()
-                        ? promptInput.value.trim() + '
-
-'
-                        : '') + 'Terminal output:
-' + message.text;
+                        ? promptInput.value.trim() + '\\n\\n'
+                        : '') + 'Terminal output:\\n' + message.text;
                     promptInput.focus();
                     promptInput.selectionStart = promptInput.selectionEnd = promptInput.value.length;
                     break;
@@ -1637,7 +1052,7 @@ function getChatHtml(layout, logoUri) {
                     chatContainer.appendChild(errDiv);
                     break;
                 case 'historyCleared':
-                    showEmpty('Grant a file, choose Plan or Code, then ask your local model.');
+                    showEmpty();
                     currentAssistantMessage = null;
                     updateGenerationUi(false);
                     renderQueue([]);
@@ -1657,6 +1072,9 @@ function getChatHtml(layout, logoUri) {
                     break;
             }
         });
+
+        // Tell the extension that this listener is ready before it sends initial state.
+        vscode.postMessage({ type: 'webviewReady' });
 
         function escapeHtml(text) {
             return String(text).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
@@ -1691,6 +1109,7 @@ function getChatHtml(layout, logoUri) {
         }
 
         function attachCodeActionListeners(container) {
+            if (!container) return;
             container.querySelectorAll('.insert-btn').forEach(btn => {
                 btn.onclick = () => vscode.postMessage({ type: 'insertCode', code: decodeURIComponent(btn.getAttribute('data-code')) });
             });
@@ -1707,223 +1126,24 @@ function getChatHtml(layout, logoUri) {
         }
     </script>
 </body>
-</html>`;
-}
-
-// src/services/workspaceInstructionsService.ts
-var fs2 = __toESM(require("fs"));
-var path4 = __toESM(require("path"));
-var vscode5 = __toESM(require("vscode"));
-var WorkspaceInstructionsService = class {
-  static rootFiles = [
-    "AGENTS.md",
-    "CLAUDE.md",
-    "GEMINI.md",
-    ".cursorrules",
-    ".cursor/rules/index.mdc",
-    ".codex/instructions.md"
-  ];
-  static load() {
-    const folder = vscode5.workspace.workspaceFolders?.[0];
-    if (!folder)
-      return "";
-    const root = folder.uri.fsPath;
-    const files = this.rootFiles.map((file) => path4.join(root, file));
-    const steeringDir = path4.join(root, ".kiro", "steering");
-    if (fs2.existsSync(steeringDir)) {
-      for (const file of fs2.readdirSync(steeringDir)) {
-        if (file.toLowerCase().endsWith(".md")) {
-          files.push(path4.join(steeringDir, file));
-        }
-      }
-    }
-    const sections = [];
-    let totalLength = 0;
-    for (const file of files) {
-      try {
-        if (!fs2.existsSync(file) || !fs2.statSync(file).isFile())
-          continue;
-        const content = fs2.readFileSync(file, "utf8").trim();
-        if (!content)
-          continue;
-        const remaining = 24e3 - totalLength;
-        if (remaining <= 0)
-          break;
-        const clipped = content.slice(0, remaining);
-        sections.push(`## ${path4.relative(root, file)}
-${clipped}`);
-        totalLength += clipped.length;
-      } catch {
-      }
-    }
-    return sections.length ? `
+</html>`}var E=y(require("fs")),R=y(require("path")),ue=y(require("vscode")),Y=class{static rootFiles=["AGENTS.md","CLAUDE.md","GEMINI.md",".cursorrules",".cursor/rules/index.mdc",".codex/instructions.md"];static load(){let e=ue.workspace.workspaceFolders?.[0];if(!e)return"";let t=e.uri.fsPath,s=this.rootFiles.map(n=>R.join(t,n)),o=R.join(t,".kiro","steering");if(E.existsSync(o))for(let n of E.readdirSync(o))n.toLowerCase().endsWith(".md")&&s.push(R.join(o,n));let i=[],a=0;for(let n of s)try{if(!E.existsSync(n)||!E.statSync(n).isFile())continue;let c=E.readFileSync(n,"utf8").trim();if(!c)continue;let d=24e3-a;if(d<=0)break;let g=c.slice(0,d);i.push(`## ${R.relative(t,n)}
+${g}`),a+=g.length}catch{}return i.length?`
 
 PROJECT INSTRUCTIONS
 Follow these repository instructions when answering or editing:
 
-${sections.join("\n\n")}` : "";
-  }
-};
+${i.join(`
 
-// src/services/codebaseIndexService.ts
-var fs3 = __toESM(require("fs"));
-var path5 = __toESM(require("path"));
-var vscode6 = __toESM(require("vscode"));
-var CodebaseIndexService = class {
-  static files = [];
-  static workspaceRoot = null;
-  static indexed = false;
-  static stopWords = /* @__PURE__ */ new Set([
-    "the",
-    "and",
-    "this",
-    "that",
-    "with",
-    "from",
-    "your",
-    "you",
-    "are",
-    "for",
-    "can",
-    "could",
-    "please",
-    "into",
-    "what",
-    "how",
-    "why",
-    "file",
-    "code"
-  ]);
-  static ignoredDirectories = /* @__PURE__ */ new Set([
-    ".git",
-    ".hypercursor",
-    "node_modules",
-    "dist",
-    "build",
-    "out",
-    ".next",
-    ".venv",
-    "venv",
-    "__pycache__",
-    "coverage"
-  ]);
-  static textExtensions = /* @__PURE__ */ new Set([
-    ".ts",
-    ".tsx",
-    ".js",
-    ".jsx",
-    ".mjs",
-    ".cjs",
-    ".py",
-    ".java",
-    ".go",
-    ".rs",
-    ".c",
-    ".cpp",
-    ".h",
-    ".hpp",
-    ".cs",
-    ".php",
-    ".rb",
-    ".swift",
-    ".kt",
-    ".json",
-    ".md",
-    ".yaml",
-    ".yml",
-    ".toml",
-    ".xml",
-    ".html",
-    ".css",
-    ".scss",
-    ".less",
-    ".sql",
-    ".sh",
-    ".ps1",
-    ".txt"
-  ]);
-  static async rebuild() {
-    const folder = vscode6.workspace.workspaceFolders?.[0];
-    if (!folder)
-      return 0;
-    this.workspaceRoot = folder.uri.fsPath;
-    this.files = [];
-    this.walk(this.workspaceRoot);
-    this.indexed = true;
-    return this.files.length;
-  }
-  static async getRelevantContext(query) {
-    const currentRoot = vscode6.workspace.workspaceFolders?.[0]?.uri.fsPath || null;
-    if (!this.indexed || this.workspaceRoot !== currentRoot)
-      await this.rebuild();
-    if (!query.trim() || this.files.length === 0)
-      return "";
-    const terms = query.toLowerCase().split(/[^a-z0-9_./-]+/).filter((term) => term.length > 2 && !this.stopWords.has(term));
-    const ranked = this.files.map((file) => {
-      const haystack = `${file.relativePath}
-${file.content}`.toLowerCase();
-      const score = terms.reduce((total, term) => total + (haystack.includes(term) ? 1 : 0), 0);
-      return { file, score };
-    }).filter((item) => item.score > 0).sort((a, b) => b.score - a.score).slice(0, 5);
-    if (ranked.length === 0)
-      return "";
-    let remaining = 12e3;
-    const sections = [];
-    for (const item of ranked) {
-      if (remaining <= 0)
-        break;
-      const content = item.file.content.slice(0, Math.min(3e3, remaining));
-      sections.push(`### ${item.file.relativePath}
-${content}`);
-      remaining -= content.length;
-    }
-    return `
+`)}`:""}};var N=y(require("fs")),W=y(require("path")),se=y(require("vscode")),U=class{static files=[];static workspaceRoot=null;static indexed=!1;static stopWords=new Set(["the","and","this","that","with","from","your","you","are","for","can","could","please","into","what","how","why","file","code"]);static ignoredDirectories=new Set([".git",".hypercursor","node_modules","dist","build","out",".next",".venv","venv","__pycache__","coverage"]);static textExtensions=new Set([".ts",".tsx",".js",".jsx",".mjs",".cjs",".py",".java",".go",".rs",".c",".cpp",".h",".hpp",".cs",".php",".rb",".swift",".kt",".json",".md",".yaml",".yml",".toml",".xml",".html",".css",".scss",".less",".sql",".sh",".ps1",".txt"]);static async rebuild(){let e=se.workspace.workspaceFolders?.[0];return e?(this.workspaceRoot=e.uri.fsPath,this.files=[],this.walk(this.workspaceRoot),this.indexed=!0,this.files.length):0}static async getRelevantContext(e){let t=se.workspace.workspaceFolders?.[0]?.uri.fsPath||null;if((!this.indexed||this.workspaceRoot!==t)&&await this.rebuild(),!e.trim()||this.files.length===0)return"";let s=e.toLowerCase().split(/[^a-z0-9_./-]+/).filter(n=>n.length>2&&!this.stopWords.has(n)),o=this.files.map(n=>{let c=`${n.relativePath}
+${n.content}`.toLowerCase(),d=s.reduce((g,p)=>g+(c.includes(p)?1:0),0);return{file:n,score:d}}).filter(n=>n.score>0).sort((n,c)=>c.score-n.score).slice(0,5);if(o.length===0)return"";let i=12e3,a=[];for(let n of o){if(i<=0)break;let c=n.file.content.slice(0,Math.min(3e3,i));a.push(`### ${n.file.relativePath}
+${c}`),i-=c.length}return`
 
 CODEBASE INDEX CONTEXT
 Relevant indexed files for this request:
 
-${sections.join("\n\n")}`;
-  }
-  static walk(directory) {
-    if (this.files.length >= 5e3)
-      return;
-    let entries = [];
-    try {
-      entries = fs3.readdirSync(directory, { withFileTypes: true });
-    } catch {
-      return;
-    }
-    for (const entry of entries) {
-      if (this.files.length >= 5e3)
-        return;
-      if (entry.name.startsWith(".") && entry.name !== ".env.example")
-        continue;
-      if (entry.isDirectory() && this.ignoredDirectories.has(entry.name))
-        continue;
-      const fullPath = path5.join(directory, entry.name);
-      if (entry.isDirectory()) {
-        this.walk(fullPath);
-      } else if (entry.isFile() && this.textExtensions.has(path5.extname(entry.name).toLowerCase())) {
-        try {
-          const stat = fs3.statSync(fullPath);
-          if (stat.size > 25e4)
-            continue;
-          const content = fs3.readFileSync(fullPath, "utf8");
-          if (content.includes("\0"))
-            continue;
-          this.files.push({
-            relativePath: path5.relative(this.workspaceRoot, fullPath),
-            content
-          });
-        } catch {
-        }
-      }
-    }
-  }
-};
+${a.join(`
 
-// src/providers/chatViewProvider.ts
-var CODE_MODE_FILE_INSTRUCTIONS = `
+`)}`}static walk(e){if(this.files.length>=5e3)return;let t=[];try{t=N.readdirSync(e,{withFileTypes:!0})}catch{return}for(let s of t){if(this.files.length>=5e3)return;if(s.name.startsWith(".")&&s.name!==".env.example"||s.isDirectory()&&this.ignoredDirectories.has(s.name))continue;let o=W.join(e,s.name);if(s.isDirectory())this.walk(o);else if(s.isFile()&&this.textExtensions.has(W.extname(s.name).toLowerCase()))try{if(N.statSync(o).size>25e4)continue;let a=N.readFileSync(o,"utf8");if(a.includes("\0"))continue;this.files.push({relativePath:W.relative(this.workspaceRoot,o),content:a})}catch{}}}};var Ee=`
 
 When the user grants access to a file, you may propose edits to that file only.
 When you change a granted file, output the COMPLETE updated file in a markdown fence.
@@ -1931,777 +1151,27 @@ The fence language MUST be the workspace-relative path, for example:
 \`\`\`src/example.ts
 // full file contents
 \`\`\`
-Do not invent paths. Do not edit files that were not granted.`;
-var HyperCursorChatViewProvider = class _HyperCursorChatViewProvider {
-  constructor(_extensionUri) {
-    this._extensionUri = _extensionUri;
-  }
-  static viewType = "hyperCursorView";
-  _view;
-  _panel;
-  _targets = /* @__PURE__ */ new Set();
-  _messages = [];
-  _cancellationTokenSource;
-  _mode = "code";
-  _attachedFiles = [];
-  _conversationId;
-  _permissionMode = "ask";
-  _isGenerating = false;
-  _generation = 0;
-  _pendingPrompts = [];
-  _messageQueue = [];
-  _nextQueueId = 1;
-  static MAX_QUEUED_MESSAGES = 20;
-  resolveWebviewView(webviewView, _context, _token) {
-    this._view = webviewView;
-    webviewView.webview.options = {
-      enableScripts: true,
-      localResourceRoots: [this._extensionUri]
-    };
-    this._bindWebview(webviewView.webview, "sidebar");
-    webviewView.onDidDispose(() => this._targets.delete(webviewView.webview));
-  }
-  _bindWebview(webview, layout) {
-    const logoUri = webview.asWebviewUri(
-      vscode7.Uri.joinPath(this._extensionUri, "media", "logo.svg")
-    ).toString();
-    webview.html = getChatHtml(layout, logoUri);
-    this._targets.add(webview);
-    webview.onDidReceiveMessage((data) => {
-      void this._onWebviewMessage(data).catch((error) => {
-        console.error("HyperCursor webview message failed:", error);
-        if (data?.type === "sendMessage" && this._isGenerating) {
-          this._recoverFromGenerationFailure(error);
-        }
-        vscode7.window.showErrorMessage(error instanceof Error ? error.message : "HyperCursor action failed");
-      });
-    });
-    this._updateModelList();
-    this._syncUiState();
-    if (this._messages.length > 0) {
-      webview.postMessage({ type: "restoreHistory", messages: this._messages });
-    }
-    this._flushPendingPrompts();
-  }
-  _post(message) {
-    for (const webview of this._targets) {
-      webview.postMessage(message);
-    }
-  }
-  async openFloatingWindow() {
-    if (this._panel) {
-      this._panel.reveal(vscode7.ViewColumn.Active);
-    } else {
-      this._panel = vscode7.window.createWebviewPanel(
-        "hyperCursorPanel",
-        "HyperCursor",
-        vscode7.ViewColumn.Beside,
-        {
-          enableScripts: true,
-          retainContextWhenHidden: true,
-          localResourceRoots: [this._extensionUri]
-        }
-      );
-      this._bindWebview(this._panel.webview, "panel");
-      this._panel.onDidDispose(() => {
-        if (this._panel) {
-          this._targets.delete(this._panel.webview);
-        }
-        this._panel = void 0;
-      });
-    }
-    vscode7.window.showInformationMessage("HyperCursor opened beside the active editor.");
-  }
-  async _onWebviewMessage(data) {
-    switch (data.type) {
-      case "sendMessage":
-        await this._handleSendMessage(data.text, data.includeContext);
-        break;
-      case "cancelGeneration":
-        this._cancellationTokenSource?.cancel();
-        break;
-      case "cancelQueuedMessage":
-        this._messageQueue = this._messageQueue.filter((item) => item.id !== Number(data.id));
-        this._postQueueState();
-        break;
-      case "clearQueue":
-        this._messageQueue = [];
-        this._postQueueState();
-        break;
-      case "clearHistory":
-        this._generation++;
-        this._cancellationTokenSource?.cancel();
-        this._cancellationTokenSource?.dispose();
-        this._cancellationTokenSource = void 0;
-        this._isGenerating = false;
-        this._messageQueue = [];
-        this._messages = [];
-        this._conversationId = void 0;
-        this._post({ type: "historyCleared" });
-        this._postQueueState();
-        this._post({ type: "generationState", isGenerating: false });
-        break;
-      case "insertCode":
-        if (await insertAtCursor(String(data.code || ""))) {
-          vscode7.window.showInformationMessage("Code inserted at cursor");
-        } else {
-          vscode7.window.showWarningMessage("Could not insert code at the cursor");
-        }
-        break;
-      case "replaceSelection":
-        if (await replaceSelection(String(data.code || ""))) {
-          vscode7.window.showInformationMessage("Selection replaced");
-        } else {
-          vscode7.window.showWarningMessage("No active selection in editor");
-        }
-        break;
-      case "applyFile":
-        await this._applyFileWithPermission(data.path, data.code);
-        break;
-      case "setPermissionMode":
-        this._permissionMode = data.mode === "full" || data.mode === "approve" ? data.mode : "ask";
-        break;
-      case "refreshModels":
-        await this._updateModelList();
-        break;
-      case "selectModel":
-        await this._setModeModel(data.model);
-        break;
-      case "setMode":
-        await this.setMode(data.mode === "plan" ? "plan" : "code");
-        break;
-      case "attachFile":
-        await this.attachFileByName();
-        break;
-      case "attachFilePath":
-        await this.attachFileByName(data.path);
-        break;
-      case "copyTerminalOutput":
-        await this.copyLastTerminalOutput();
-        break;
-      case "detachFile":
-        this._attachedFiles = this._attachedFiles.filter((f) => f.relativePath !== data.path);
-        this._syncUiState();
-        break;
-      case "openFloating":
-        await this.openFloatingWindow();
-        break;
-      case "openSettings":
-        vscode7.commands.executeCommand("workbench.action.openSettings", "hyperCursor");
-        break;
-    }
-  }
-  async setMode(mode) {
-    this._mode = mode;
-    this._syncUiState();
-    await this._updateModelList();
-    vscode7.window.showInformationMessage(`HyperCursor: ${mode === "plan" ? "Plan" : "Code"} mode`);
-  }
-  async attachFileByName(name) {
-    const query = name ?? await vscode7.window.showInputBox({
-      prompt: "Grant the model access to a file (name or relative path)",
-      placeHolder: "e.g. extension.ts or src/providers/chatViewProvider.ts"
-    });
-    if (!query) {
-      return;
-    }
-    const file = await FileAccessService.resolveByName(query);
-    if (!file) {
-      return;
-    }
-    this._attachedFiles = this._attachedFiles.filter((f) => f.relativePath !== file.relativePath);
-    this._attachedFiles.push(file);
-    this._syncUiState();
-    vscode7.window.showInformationMessage(`Granted access: ${file.relativePath}`);
-  }
-  async copyLastTerminalOutput() {
-    const terminal = vscode7.window.activeTerminal;
-    if (!terminal) {
-      vscode7.window.showWarningMessage("Open a VS Code terminal and run a command first.");
-      return;
-    }
-    terminal.show(true);
-    await vscode7.commands.executeCommand("workbench.action.terminal.copyLastCommandOutput");
-    await new Promise((resolve2) => setTimeout(resolve2, 80));
-    const output = (await vscode7.env.clipboard.readText()).trim();
-    if (!output) {
-      vscode7.window.showInformationMessage("No output was found for the last terminal command.");
-      return;
-    }
-    this._post({ type: "terminalOutput", text: output });
-    this._view?.show?.(true);
-  }
-  async viewConversations() {
-    ConversationManager.initialize();
-    const conversations = await ConversationManager.listConversations();
-    if (conversations.length === 0) {
-      vscode7.window.showInformationMessage("No saved conversations yet.");
-      return;
-    }
-    const picked = await vscode7.window.showQuickPick(
-      conversations.map((c) => ({
-        label: `${c.mode === "plan" ? "Plan" : "Code"} \xB7 ${c.messageCount} messages`,
-        description: new Date(c.timestamp).toLocaleString(),
-        detail: c.preview,
-        conv: c
-      })),
-      { placeHolder: "Load a saved conversation" }
-    );
-    if (!picked) {
-      return;
-    }
-    const messages = await ConversationManager.loadConversation(picked.conv.filename);
-    this._messages = messages;
-    this._conversationId = picked.conv.id;
-    this._mode = picked.conv.mode;
-    this._view?.show?.(true);
-    this._post({ type: "restoreHistory", messages });
-    this._syncUiState();
-  }
-  handleExternalPrompt(prompt, includeCodeContext = true) {
-    this._view?.show?.(true);
-    if (this._targets.size === 0) {
-      this._pendingPrompts.push({ prompt, includeContext: includeCodeContext });
-      return;
-    }
-    void this._handleSendMessage(prompt, includeCodeContext).catch((error) => {
-      console.error("HyperCursor external prompt failed:", error);
-      if (this._isGenerating) {
-        this._recoverFromGenerationFailure(error);
-      }
-      vscode7.window.showErrorMessage(error instanceof Error ? error.message : "HyperCursor request failed");
-    });
-  }
-  _flushPendingPrompts() {
-    if (this._targets.size === 0 || this._pendingPrompts.length === 0)
-      return;
-    const pending = this._pendingPrompts.splice(0);
-    for (const item of pending) {
-      this.handleExternalPrompt(item.prompt, item.includeContext);
-    }
-  }
-  async _updateModelList() {
-    if (this._targets.size === 0)
-      return;
-    try {
-      const models = await LLMService.fetchAvailableModels();
-      const currentConfig = getConfig();
-      this._post({
-        type: "modelList",
-        models,
-        currentModel: this._mode === "plan" ? currentConfig.planModeModel : currentConfig.codeModeModel,
-        mode: this._mode,
-        provider: currentConfig.provider,
-        baseUrl: currentConfig.baseUrl
-      });
-    } catch (e) {
-      console.error("Failed to post model list:", e);
-    }
-  }
-  async _applyFileWithPermission(relativePath, code) {
-    const normalizedPath = String(relativePath || "").replace(/\\/g, "/").replace(/^\.\//, "");
-    const isGranted = this._attachedFiles.some((file) => file.relativePath.replace(/\\/g, "/").replace(/^\.\//, "") === normalizedPath);
-    if (!isGranted) {
-      vscode7.window.showWarningMessage(`Grant access to ${normalizedPath} before applying edits.`);
-      return;
-    }
-    if (this._permissionMode === "ask") {
-      const choice = await vscode7.window.showWarningMessage(
-        `Allow HyperCursor to edit ${normalizedPath}?`,
-        { modal: true },
-        "Allow once"
-      );
-      if (choice !== "Allow once")
-        return;
-    }
-    await FileAccessService.applyEdit(normalizedPath, code);
-  }
-  async _setModeModel(model) {
-    const key = this._mode === "plan" ? "planModeModel" : "codeModeModel";
-    await vscode7.workspace.getConfiguration("hyperCursor").update(key, model, vscode7.ConfigurationTarget.Global);
-    vscode7.window.showInformationMessage(`${this._mode === "plan" ? "Plan" : "Code"} mode model set to: ${model}`);
-  }
-  _syncUiState() {
-    this._post({
-      type: "uiState",
-      mode: this._mode,
-      attachedFiles: this._attachedFiles.map((f) => ({ name: f.name, relativePath: f.relativePath })),
-      queuedMessages: this._messageQueue.map(({ id, prompt }) => ({ id, text: prompt })),
-      isGenerating: this._isGenerating
-    });
-  }
-  _postQueueState() {
-    this._post({
-      type: "queueState",
-      queuedMessages: this._messageQueue.map(({ id, prompt }) => ({ id, text: prompt }))
-    });
-  }
-  _recoverFromGenerationFailure(error) {
-    this._isGenerating = false;
-    this._cancellationTokenSource?.dispose();
-    this._cancellationTokenSource = void 0;
-    this._post({
-      type: "errorResponse",
-      error: error instanceof Error ? error.message : "HyperCursor request failed"
-    });
-    this._post({ type: "generationState", isGenerating: false });
-    void this._drainMessageQueue();
-  }
-  _enqueueMessage(prompt, includeContext) {
-    if (this._messageQueue.length >= _HyperCursorChatViewProvider.MAX_QUEUED_MESSAGES) {
-      vscode7.window.showWarningMessage(
-        `HyperCursor can queue up to ${_HyperCursorChatViewProvider.MAX_QUEUED_MESSAGES} messages.`
-      );
-      return;
-    }
-    const item = {
-      id: this._nextQueueId++,
-      prompt,
-      includeContext
-    };
-    this._messageQueue.push(item);
-    this._postQueueState();
-  }
-  async _drainMessageQueue() {
-    if (this._isGenerating || this._targets.size === 0)
-      return;
-    const next = this._messageQueue.shift();
-    this._postQueueState();
-    if (!next)
-      return;
-    try {
-      await this._handleSendMessage(next.prompt, next.includeContext, true);
-    } catch (error) {
-      console.error("HyperCursor queued prompt failed:", error);
-      this._isGenerating = false;
-      this._cancellationTokenSource?.dispose();
-      this._cancellationTokenSource = void 0;
-      this._post({
-        type: "errorResponse",
-        error: error instanceof Error ? error.message : "Queued HyperCursor request failed"
-      });
-      this._post({ type: "generationState", isGenerating: false });
-      vscode7.window.showErrorMessage(error instanceof Error ? error.message : "Queued HyperCursor request failed");
-    }
-    if (!this._isGenerating) {
-      void this._drainMessageQueue();
-    }
-  }
-  async _refreshAttachedContents() {
-    const refreshed = [];
-    for (const file of this._attachedFiles) {
-      const latest = await FileAccessService.resolveByName(file.relativePath);
-      refreshed.push(latest || file);
-    }
-    this._attachedFiles = refreshed;
-  }
-  async _handleSendMessage(userPrompt, includeContext, fromQueue = false) {
-    if (this._targets.size === 0)
-      return;
-    if (typeof userPrompt !== "string" || !userPrompt.trim())
-      return;
-    if (this._isGenerating && !fromQueue) {
-      this._enqueueMessage(userPrompt.trim(), includeContext);
-      return;
-    }
-    this._isGenerating = true;
-    const generation = ++this._generation;
-    this._post({ type: "generationState", isGenerating: true });
-    const mentionNames = [...userPrompt.matchAll(/@([^\s@]+)/g)].map((m) => m[1]);
-    for (const mention of mentionNames) {
-      if (!this._attachedFiles.some((f) => f.name === mention || f.relativePath === mention || f.relativePath.endsWith(mention))) {
-        const file = await FileAccessService.resolveByName(mention);
-        if (file) {
-          this._attachedFiles.push(file);
-        }
-      }
-    }
-    await this._refreshAttachedContents();
-    this._syncUiState();
-    if (generation !== this._generation)
-      return;
-    let fullPrompt = userPrompt;
-    const indexedContext = await CodebaseIndexService.getRelevantContext(userPrompt);
-    if (indexedContext) {
-      fullPrompt = `${indexedContext}
+Do not invent paths. Do not edit files that were not granted.`,z=class r{constructor(e){this._extensionUri=e}static viewType="hyperCursorView";_view;_panel;_targets=new Set;_messages=[];_cancellationTokenSource;_mode="code";_attachedFiles=[];_conversationId;_permissionMode="ask";_isGenerating=!1;_generation=0;_pendingPrompts=[];_messageQueue=[];_nextQueueId=1;_disposables=[];static MAX_QUEUED_MESSAGES=20;dispose(){this._cancellationTokenSource?.cancel(),this._cancellationTokenSource?.dispose(),this._cancellationTokenSource=void 0;for(let e of this._disposables)e.dispose();this._disposables=[],this._targets.clear()}resolveWebviewView(e,t,s){this._view=e,e.webview.options={enableScripts:!0,localResourceRoots:[this._extensionUri]},this._bindWebview(e.webview,"sidebar"),this._disposables.push(e.onDidDispose(()=>this._targets.delete(e.webview)))}_bindWebview(e,t){let s=e.asWebviewUri(l.Uri.joinPath(this._extensionUri,"media","logo.svg")).toString(),o=he.join(this._extensionUri.fsPath,"media"),i="spongebob.gif";try{if(X.existsSync(o)){let d=X.readdirSync(o).find(g=>/\.(gif|png|jpg|jpeg|webp)$/i.test(g)&&g!=="logo.svg");d&&(i=d)}}catch{}let a=e.asWebviewUri(l.Uri.joinPath(this._extensionUri,"media",i)).toString();e.html=me(t,s,a),this._targets.add(e);let n=e.onDidReceiveMessage(c=>{this._onWebviewMessage(c).catch(d=>{console.error("HyperCursor webview message failed:",d),c?.type==="sendMessage"&&this._isGenerating&&this._recoverFromGenerationFailure(d),l.window.showErrorMessage(d instanceof Error?d.message:"HyperCursor action failed")})});this._disposables.push(n),this._updateModelList(),this._syncUiState(),this._messages.length>0&&e.postMessage({type:"restoreHistory",messages:this._messages}),this._flushPendingPrompts()}_post(e){for(let t of this._targets)t.postMessage(e)}async openFloatingWindow(){this._panel?this._panel.reveal(l.ViewColumn.Active):(this._panel=l.window.createWebviewPanel("hyperCursorPanel","HyperCursor",l.ViewColumn.Beside,{enableScripts:!0,retainContextWhenHidden:!0,localResourceRoots:[this._extensionUri]}),this._bindWebview(this._panel.webview,"panel"),this._disposables.push(this._panel.onDidDispose(()=>{this._panel&&this._targets.delete(this._panel.webview),this._panel=void 0}))),l.window.showInformationMessage("HyperCursor opened beside the active editor.")}async _onWebviewMessage(e){switch(e.type){case"webviewReady":await this._updateModelList(),this._syncUiState(),this._messages.length>0&&this._post({type:"restoreHistory",messages:this._messages});break;case"sendMessage":await this._handleSendMessage(e.text,e.includeContext,!1,e.images);break;case"cancelGeneration":this._cancellationTokenSource?.cancel();break;case"cancelQueuedMessage":this._messageQueue=this._messageQueue.filter(t=>t.id!==Number(e.id)),this._postQueueState();break;case"clearQueue":this._messageQueue=[],this._postQueueState();break;case"clearHistory":this._generation++,this._cancellationTokenSource?.cancel(),this._cancellationTokenSource?.dispose(),this._cancellationTokenSource=void 0,this._isGenerating=!1,this._messageQueue=[],this._messages=[],this._conversationId=void 0,this._post({type:"historyCleared"}),this._postQueueState(),this._post({type:"generationState",isGenerating:!1});break;case"insertCode":await pe(String(e.code||""))?l.window.showInformationMessage("Code inserted at cursor"):l.window.showWarningMessage("Could not insert code at the cursor");break;case"replaceSelection":await le(String(e.code||""))?l.window.showInformationMessage("Selection replaced"):l.window.showWarningMessage("No active selection in editor");break;case"applyFile":await this._applyFileWithPermission(e.path,e.code);break;case"setPermissionMode":this._permissionMode=e.mode==="full"||e.mode==="approve"?e.mode:"ask";break;case"refreshModels":await this._updateModelList();break;case"selectModel":await this._setModeModel(e.model);break;case"setMode":await this.setMode(e.mode==="plan"?"plan":"code");break;case"attachFile":await this.attachFileByName();break;case"attachFilePath":await this.attachFileByName(e.path);break;case"copyTerminalOutput":await this.copyLastTerminalOutput();break;case"detachFile":this._attachedFiles=this._attachedFiles.filter(t=>t.relativePath!==e.path),this._syncUiState();break;case"openFloating":await this.openFloatingWindow();break;case"openSettings":l.commands.executeCommand("workbench.action.openSettings","hyperCursor");break}}async setMode(e){this._mode=e,this._syncUiState(),await this._updateModelList(),l.window.showInformationMessage(`HyperCursor: ${e==="plan"?"Plan":"Code"} mode`)}async attachFileByName(e){let t=e??await l.window.showInputBox({prompt:"Grant the model access to a file (name or relative path)",placeHolder:"e.g. extension.ts or src/providers/chatViewProvider.ts"});if(!t)return;let s=await A.resolveByName(t);s&&(this._attachedFiles=this._attachedFiles.filter(o=>o.relativePath!==s.relativePath),this._attachedFiles.push(s),this._syncUiState(),l.window.showInformationMessage(`Granted access: ${s.relativePath}`))}async copyLastTerminalOutput(){let e=l.window.activeTerminal;if(!e){l.window.showWarningMessage("Open a VS Code terminal and run a command first.");return}e.show(!0),await l.commands.executeCommand("workbench.action.terminal.copyLastCommandOutput"),await new Promise(s=>setTimeout(s,80));let t=(await l.env.clipboard.readText()).trim();if(!t){l.window.showInformationMessage("No output was found for the last terminal command.");return}this._post({type:"terminalOutput",text:t}),this._view?.show?.(!0)}async viewConversations(){S.initialize();let e=await S.listConversations();if(e.length===0){l.window.showInformationMessage("No saved conversations yet.");return}let t=await l.window.showQuickPick(e.map(o=>({label:`${o.id} \xB7 ${o.mode==="plan"?"Plan":"Code"} \xB7 ${o.messageCount} messages`,description:new Date(o.timestamp).toLocaleString(),detail:o.preview,conv:o})),{placeHolder:"Load a saved conversation"});if(!t)return;let s=await S.loadConversation(t.conv.filename);this._messages=s,this._conversationId=t.conv.id,this._mode=t.conv.mode,this._view?.show?.(!0),this._post({type:"restoreHistory",messages:s}),this._syncUiState()}handleExternalPrompt(e,t=!0){if(this._view?.show?.(!0),this._targets.size===0){this._pendingPrompts.push({prompt:e,includeContext:t});return}this._handleSendMessage(e,t).catch(s=>{console.error("HyperCursor external prompt failed:",s),this._isGenerating&&this._recoverFromGenerationFailure(s),l.window.showErrorMessage(s instanceof Error?s.message:"HyperCursor request failed")})}_flushPendingPrompts(){if(this._targets.size===0||this._pendingPrompts.length===0)return;let e=this._pendingPrompts.splice(0);for(let t of e)this.handleExternalPrompt(t.prompt,t.includeContext)}async _updateModelList(){if(this._targets.size===0)return;let e=_(),t=this._mode==="plan"?e.planModeModel:e.codeModeModel;this._post({type:"modelList",models:[t],currentModel:t,mode:this._mode,provider:e.provider,baseUrl:e.baseUrl});try{let s=await $.fetchAvailableModels();if(this._targets.size===0)return;let o=_(),i=this._mode==="plan"?o.planModeModel:o.codeModeModel,a=s&&s.length>0?s:[i];this._post({type:"modelList",models:a,currentModel:i,mode:this._mode,provider:o.provider,baseUrl:o.baseUrl})}catch(s){console.error("Failed to post model list:",s)}}async _applyFileWithPermission(e,t){let s=String(e||"").replace(/\\/g,"/").replace(/^\.\//,"");if(!this._attachedFiles.some(i=>i.relativePath.replace(/\\/g,"/").replace(/^\.\//,"")===s)){l.window.showWarningMessage(`Grant access to ${s} before applying edits.`);return}this._permissionMode==="ask"&&await l.window.showWarningMessage(`Allow HyperCursor to edit ${s}?`,{modal:!0},"Allow once")!=="Allow once"||await A.applyEdit(s,t)}async _setModeModel(e){let t=this._mode==="plan"?"planModeModel":"codeModeModel";await l.workspace.getConfiguration("hyperCursor").update(t,e,l.ConfigurationTarget.Global),l.window.showInformationMessage(`${this._mode==="plan"?"Plan":"Code"} mode model set to: ${e}`)}_syncUiState(){this._post({type:"uiState",mode:this._mode,attachedFiles:this._attachedFiles.map(e=>({name:e.name,relativePath:e.relativePath})),queuedMessages:this._messageQueue.map(({id:e,prompt:t})=>({id:e,text:t})),isGenerating:this._isGenerating})}_postQueueState(){this._post({type:"queueState",queuedMessages:this._messageQueue.map(({id:e,prompt:t})=>({id:e,text:t}))})}_recoverFromGenerationFailure(e){this._isGenerating=!1,this._cancellationTokenSource?.dispose(),this._cancellationTokenSource=void 0,this._post({type:"errorResponse",error:e instanceof Error?e.message:"HyperCursor request failed"}),this._post({type:"generationState",isGenerating:!1}),this._drainMessageQueue()}_enqueueMessage(e,t){if(this._messageQueue.length>=r.MAX_QUEUED_MESSAGES){l.window.showWarningMessage(`HyperCursor can queue up to ${r.MAX_QUEUED_MESSAGES} messages.`);return}let s={id:this._nextQueueId++,prompt:e,includeContext:t};this._messageQueue.push(s),this._postQueueState()}async _drainMessageQueue(){if(this._isGenerating||this._targets.size===0)return;let e=this._messageQueue.shift();if(this._postQueueState(),!!e){try{await this._handleSendMessage(e.prompt,e.includeContext,!0)}catch(t){console.error("HyperCursor queued prompt failed:",t),this._isGenerating=!1,this._cancellationTokenSource?.dispose(),this._cancellationTokenSource=void 0,this._post({type:"errorResponse",error:t instanceof Error?t.message:"Queued HyperCursor request failed"}),this._post({type:"generationState",isGenerating:!1}),l.window.showErrorMessage(t instanceof Error?t.message:"Queued HyperCursor request failed")}this._isGenerating||this._drainMessageQueue()}}async _refreshAttachedContents(){let e=[];for(let t of this._attachedFiles){let s=await A.resolveByName(t.relativePath);e.push(s||t)}this._attachedFiles=e}async _handleSendMessage(e,t,s=!1,o){if(this._targets.size===0)return;let i=typeof e=="string"&&e.trim(),a=Array.isArray(o)&&o.length>0;if(!i&&!a)return;if(this._isGenerating&&!s){this._enqueueMessage(e.trim(),t);return}this._isGenerating=!0;let n=++this._generation;this._post({type:"generationState",isGenerating:!0});let c=[...e.matchAll(/@([^\s@]+)/g)].map(f=>f[1]);for(let f of c)if(!this._attachedFiles.some(k=>k.name===f||k.relativePath===f||k.relativePath.endsWith(f))){let k=await A.resolveByName(f);k&&this._attachedFiles.push(k)}if(await this._refreshAttachedContents(),this._syncUiState(),n!==this._generation)return;let d=e,g=await U.getRelevantContext(e);if(g&&(d=`${g}
 
-${fullPrompt}`;
-    }
-    if (generation !== this._generation)
-      return;
-    const editorContext = getActiveEditorContext();
-    const grantedFiles = FileAccessService.formatForPrompt(this._attachedFiles);
-    if (grantedFiles) {
-      fullPrompt = `${grantedFiles}
+${d}`),n!==this._generation)return;let p=de(),x=A.formatForPrompt(this._attachedFiles);if(x&&(d=`${x}
 
-${fullPrompt}`;
-    }
-    if (includeContext && editorContext) {
-      const contextPath = editorContext.filename.replace(/\\/g, "/");
-      const alreadyGranted = this._attachedFiles.some((f) => f.fsPath === editorContext.filename || f.relativePath.replace(/\\/g, "/") === contextPath);
-      if (!alreadyGranted) {
-        if (editorContext.selectedText.trim()) {
-          fullPrompt = `Selected Code (${editorContext.filename}):
-\`\`\`${editorContext.languageId}
-${editorContext.selectedText}
+${d}`),t&&p){let f=p.filename.replace(/\\/g,"/");this._attachedFiles.some(F=>F.fsPath===p.filename||F.relativePath.replace(/\\/g,"/")===f)||(p.selectedText.trim()?d=`Selected Code (${p.filename}):
+\`\`\`${p.languageId}
+${p.selectedText}
 \`\`\`
 
-${fullPrompt}`;
-        } else if (editorContext.fullCode.trim()) {
-          fullPrompt = `Active File (${editorContext.filename}):
-\`\`\`${editorContext.languageId}
-${editorContext.fullCode}
+${d}`:p.fullCode.trim()&&(d=`Active File (${p.filename}):
+\`\`\`${p.languageId}
+${p.fullCode}
 \`\`\`
 
-${fullPrompt}`;
-        }
-      }
-    }
-    if (generation !== this._generation)
-      return;
-    const userMsg = { role: "user", content: fullPrompt };
-    this._messages.push(userMsg);
-    this._post({
-      type: "userMessage",
-      text: userPrompt,
-      displayText: userPrompt,
-      contextAttached: includeContext && !!editorContext || this._attachedFiles.length > 0,
-      attachedFiles: this._attachedFiles.map((f) => f.relativePath)
-    });
-    this._post({ type: "startResponse" });
-    this._cancellationTokenSource = new vscode7.CancellationTokenSource();
-    let accumulatedResponse = "";
-    const runtime = getModeRuntime(this._mode);
-    const systemPrompt = this._mode === "code" ? runtime.systemPrompt + CODE_MODE_FILE_INSTRUCTIONS : runtime.systemPrompt;
-    const projectInstructions = WorkspaceInstructionsService.load();
-    try {
-      await LLMService.streamChat(
-        this._messages,
-        (chunk) => {
-          if (generation !== this._generation)
-            return;
-          accumulatedResponse += chunk;
-          this._post({
-            type: "streamChunk",
-            chunk,
-            fullText: accumulatedResponse
-          });
-        },
-        async () => {
-          if (generation !== this._generation)
-            return;
-          this._messages.push({ role: "assistant", content: accumulatedResponse });
-          this._conversationId = await ConversationManager.saveConversation(
-            this._messages,
-            this._mode,
-            this._conversationId
-          ) || this._conversationId;
-          this._post({
-            type: "endResponse",
-            fullText: accumulatedResponse
-          });
-        },
-        (err) => {
-          if (generation !== this._generation)
-            return;
-          this._post({
-            type: "errorResponse",
-            error: err.message || "Failed to connect to local LLM server"
-          });
-        },
-        this._cancellationTokenSource.token,
-        { model: runtime.model, systemPrompt: systemPrompt + projectInstructions }
-      );
-    } catch (err) {
-      this._post({
-        type: "errorResponse",
-        error: err.message || "Unexpected error"
-      });
-    } finally {
-      if (generation === this._generation) {
-        this._isGenerating = false;
-        this._cancellationTokenSource?.dispose();
-        this._cancellationTokenSource = void 0;
-        this._post({ type: "generationState", isGenerating: false });
-        if (!fromQueue) {
-          void this._drainMessageQueue();
-        }
-      }
-    }
-  }
-};
-
-// src/providers/inlineCompletionProvider.ts
-var vscode8 = __toESM(require("vscode"));
-var HyperCursorInlineCompletionProvider = class _HyperCursorInlineCompletionProvider {
-  static outputChannel = vscode8.window.createOutputChannel("HyperCursor Debug");
-  async provideInlineCompletionItems(document, position, context, token) {
-    const enableInline = vscode8.workspace.getConfiguration("hyperCursor").get("enableInlineCompletions", true);
-    if (!enableInline) {
-      return void 0;
-    }
-    const lineText = document.lineAt(position.line).text.substring(0, position.character);
-    _HyperCursorInlineCompletionProvider.outputChannel.appendLine(
-      `[Inline] Triggered at line ${position.line}, col ${position.character}. Line text: "${lineText}"`
-    );
-    const startLine = Math.max(0, position.line - 25);
-    const prefixRange = new vscode8.Range(new vscode8.Position(startLine, 0), position);
-    const prefixText = document.getText(prefixRange);
-    if (!prefixText.trim()) {
-      return void 0;
-    }
-    const lang = document.languageId && document.languageId !== "plaintext" ? document.languageId : "python";
-    const prompt = `# Language: ${lang}
-# File: ${document.fileName.split("/").pop()}
-${prefixText}`;
-    try {
-      let completionText = await LLMService.getQuickCompletion(prompt, 32);
-      _HyperCursorInlineCompletionProvider.outputChannel.appendLine(
-        `[Inline] LLM Raw Response: "${completionText}"`
-      );
-      if (!completionText) {
-        return void 0;
-      }
-      let cleaned = completionText.split("```")[0].split("\n")[0];
-      if (cleaned.startsWith(prompt)) {
-        cleaned = cleaned.slice(prompt.length);
-      }
-      if (cleaned.startsWith(prefixText)) {
-        cleaned = cleaned.slice(prefixText.length);
-      }
-      if (cleaned.startsWith(lineText)) {
-        cleaned = cleaned.slice(lineText.length);
-      }
-      if (lineText.endsWith(" ") && cleaned.startsWith(" ")) {
-        cleaned = cleaned.trimStart();
-      }
-      if (!cleaned.trim()) {
-        return void 0;
-      }
-      _HyperCursorInlineCompletionProvider.outputChannel.appendLine(
-        `[Inline] Cleaned Suggestion: "${cleaned}"`
-      );
-      const item = new vscode8.InlineCompletionItem(cleaned, new vscode8.Range(position, position));
-      return [item];
-    } catch (error) {
-      _HyperCursorInlineCompletionProvider.outputChannel.appendLine(
-        `[Inline] Error: ${error}`
-      );
-      console.error("[HyperCursor] Inline completion error:", error);
-      return void 0;
-    }
-  }
-};
-
-// src/providers/diffEditProvider.ts
-var vscode9 = __toESM(require("vscode"));
-var DiffEditProvider = class {
-  /**
-   * Cmd/Ctrl+K style inline prompt editor
-   */
-  static async handleInlineEdit(chatProvider2) {
-    const editor = vscode9.window.activeTextEditor;
-    if (!editor) {
-      vscode9.window.showErrorMessage("No active editor found");
-      return;
-    }
-    const selection = editor.selection;
-    const selectedText = editor.document.getText(selection);
-    const promptInput = await vscode9.window.showInputBox({
-      prompt: "HyperCursor: What would you like to edit or generate?",
-      placeHolder: selectedText ? "e.g. Refactor to use async/await, add error handling..." : "e.g. Write a function that parses CSV files..."
-    });
-    if (!promptInput) {
-      return;
-    }
-    if (chatProvider2) {
-      chatProvider2.handleExternalPrompt(promptInput, true);
-    }
-  }
-  static async handleExplainCode(chatProvider2) {
-    chatProvider2.handleExternalPrompt("Please explain this code in detail, highlighting key logic and potential edge cases.", true);
-  }
-  static async handleRefactorCode(chatProvider2) {
-    chatProvider2.handleExternalPrompt("Please refactor this code to make it cleaner, more maintainable, and efficient.", true);
-  }
-  static async handleFixCode(chatProvider2) {
-    chatProvider2.handleExternalPrompt("Please analyze this code for bugs, errors, security vulnerabilities, or logic flaws and provide fixed code.", true);
-  }
-  static async handleGenerateTests(chatProvider2) {
-    chatProvider2.handleExternalPrompt("Please write comprehensive unit tests for this code.", true);
-  }
-};
-
-// src/services/libraryDocsService.ts
-var vscode10 = __toESM(require("vscode"));
-var LIBRARIES = [
-  {
-    name: "NumPy",
-    url: "https://numpy.org/doc/stable/reference/index.html",
-    matches: [/\bimport\s+numpy\b/i, /\bfrom\s+numpy\b/i, /\bnp\./i]
-  },
-  {
-    name: "Pandas",
-    url: "https://pandas.pydata.org/docs/",
-    matches: [/\bimport\s+pandas\b/i, /\bfrom\s+pandas\b/i, /\bpd\./i]
-  },
-  {
-    name: "React",
-    url: "https://react.dev/reference/react",
-    matches: [/\bfrom\s+["']react["']/i, /\brequire\(["']react["']\)/i]
-  }
-];
-var LibraryDocsService = class {
-  static detectLibrary(source) {
-    return LIBRARIES.find((library) => library.matches.some((pattern) => pattern.test(source)));
-  }
-  static findLibrary(name) {
-    return LIBRARIES.find((library) => library.name.toLowerCase() === name.trim().toLowerCase());
-  }
-  static async download(library) {
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 1e4);
-    try {
-      const response = await fetch(library.url, {
-        signal: controller.signal,
-        headers: { "User-Agent": "HyperCursor VS Code extension" }
-      });
-      if (!response.ok) {
-        throw new Error(`Documentation request failed (${response.status})`);
-      }
-      const html = await response.text();
-      const text = html.replace(/<script[\s\S]*?<\/script>/gi, " ").replace(/<style[\s\S]*?<\/style>/gi, " ").replace(/<[^>]+>/g, " ").replace(/&nbsp;/gi, " ").replace(/&amp;/gi, "&").replace(/&#39;/gi, "'").replace(/&quot;/gi, '"').replace(/\s+/g, " ").trim();
-      if (!text)
-        throw new Error("Documentation page returned no readable text");
-      return text.slice(0, 3e4);
-    } finally {
-      clearTimeout(timeout);
-    }
-  }
-  static async summarizeForActiveFile(sendToModel) {
-    const editor = vscode10.window.activeTextEditor;
-    const source = editor?.document.getText() || "";
-    const detected = this.detectLibrary(source);
-    const defaultName = detected?.name || "NumPy";
-    const name = await vscode10.window.showInputBox({
-      prompt: "Which library documentation should HyperCursor fetch?",
-      value: defaultName,
-      placeHolder: "NumPy, Pandas, or React"
-    });
-    if (!name)
-      return;
-    const library = this.findLibrary(name);
-    if (!library) {
-      vscode10.window.showErrorMessage("Supported libraries: NumPy, Pandas, and React.");
-      return;
-    }
-    await vscode10.window.withProgress(
-      { location: vscode10.ProgressLocation.Notification, title: `Fetching ${library.name} documentation...` },
-      async () => {
-        try {
-          const docs = await this.download(library);
-          sendToModel(`Summarize the official ${library.name} documentation below for a developer working in this project. Focus on the most useful APIs, common patterns, correct examples, and important gotchas. Keep the answer practical and concise. Mention that the source is ${library.url}.
+${d}`))}if(n!==this._generation)return;let b={role:"user",content:d,...a?{images:o}:{}};this._messages.push(b),this._post({type:"userMessage",text:e||"Image attached",displayText:e||"Image attached",contextAttached:t&&!!p||this._attachedFiles.length>0,attachedFiles:this._attachedFiles.map(f=>f.relativePath)}),this._post({type:"startResponse"}),this._cancellationTokenSource=new l.CancellationTokenSource;let I="",O=ae(this._mode),j=this._mode==="code"?O.systemPrompt+Ee:O.systemPrompt,h=Y.load();try{await $.streamChat(this._messages,f=>{n===this._generation&&(I+=f,this._post({type:"streamChunk",chunk:f,fullText:I}))},async()=>{n===this._generation&&(this._messages.push({role:"assistant",content:I}),this._conversationId=await S.saveConversation(this._messages,this._mode,this._conversationId)||this._conversationId,this._post({type:"endResponse",fullText:I}))},f=>{n===this._generation&&this._post({type:"errorResponse",error:f.message||"Failed to connect to local LLM server"})},this._cancellationTokenSource.token,{model:O.model,systemPrompt:j+h})}catch(f){this._post({type:"errorResponse",error:f.message||"Unexpected error"})}finally{n===this._generation&&(this._isGenerating=!1,this._cancellationTokenSource?.dispose(),this._cancellationTokenSource=void 0,this._post({type:"generationState",isGenerating:!1}),s||this._drainMessageQueue())}}};var P=y(require("vscode"));var K=class{log(e){console.debug(`[HyperCursor] ${e}`)}async provideInlineCompletionItems(e,t,s,o){if(!P.workspace.getConfiguration("hyperCursor").get("enableInlineCompletions",!0))return;let a=e.lineAt(t.line).text.substring(0,t.character);this.log(`[Inline] Triggered at line ${t.line}, col ${t.character}. Line text: "${a}"`);let n=Math.max(0,t.line-25),c=new P.Range(new P.Position(n,0),t),d=e.getText(c);if(!d.trim())return;let p=`# Language: ${e.languageId&&e.languageId!=="plaintext"?e.languageId:"python"}
+# File: ${e.fileName.split("/").pop()}
+${d}`;try{let x=await $.getQuickCompletion(p,32);if(this.log(`[Inline] LLM Raw Response: "${x}"`),!x)return;let b=x.split("```")[0].split(`
+`)[0];return b.startsWith(p)&&(b=b.slice(p.length)),b.startsWith(d)&&(b=b.slice(d.length)),b.startsWith(a)&&(b=b.slice(a.length)),a.endsWith(" ")&&b.startsWith(" ")&&(b=b.trimStart()),b.trim()?(this.log(`[Inline] Cleaned Suggestion: "${b}"`),[new P.InlineCompletionItem(b,new P.Range(t,t))]):void 0}catch(x){this.log(`[Inline] Error: ${x}`),console.error("[HyperCursor] Inline completion error:",x);return}}};var Z=y(require("vscode")),L=class{static async handleInlineEdit(e){let t=Z.window.activeTextEditor;if(!t){Z.window.showErrorMessage("No active editor found");return}let s=t.selection,o=t.document.getText(s),i=await Z.window.showInputBox({prompt:"HyperCursor: What would you like to edit or generate?",placeHolder:o?"e.g. Refactor to use async/await, add error handling...":"e.g. Write a function that parses CSV files..."});i&&e&&e.handleExternalPrompt(i,!0)}static async handleExplainCode(e){e.handleExternalPrompt("Please explain this code in detail, highlighting key logic and potential edge cases.",!0)}static async handleRefactorCode(e){e.handleExternalPrompt("Please refactor this code to make it cleaner, more maintainable, and efficient.",!0)}static async handleFixCode(e){e.handleExternalPrompt("Please analyze this code for bugs, errors, security vulnerabilities, or logic flaws and provide fixed code.",!0)}static async handleGenerateTests(e){e.handleExternalPrompt("Please write comprehensive unit tests for this code.",!0)}};var T=y(require("vscode")),ge=[{name:"NumPy",url:"https://numpy.org/doc/stable/reference/index.html",matches:[/\bimport\s+numpy\b/i,/\bfrom\s+numpy\b/i,/\bnp\./i]},{name:"Pandas",url:"https://pandas.pydata.org/docs/",matches:[/\bimport\s+pandas\b/i,/\bfrom\s+pandas\b/i,/\bpd\./i]},{name:"React",url:"https://react.dev/reference/react",matches:[/\bfrom\s+["']react["']/i,/\brequire\(["']react["']\)/i]}],ee=class{static detectLibrary(e){return ge.find(t=>t.matches.some(s=>s.test(e)))}static findLibrary(e){return ge.find(t=>t.name.toLowerCase()===e.trim().toLowerCase())}static async download(e){let t=new AbortController,s=setTimeout(()=>t.abort(),1e4);try{let o=await fetch(e.url,{signal:t.signal,headers:{"User-Agent":"HyperCursor VS Code extension"}});if(!o.ok)throw new Error(`Documentation request failed (${o.status})`);let a=(await o.text()).replace(/<script[\s\S]*?<\/script>/gi," ").replace(/<style[\s\S]*?<\/style>/gi," ").replace(/<[^>]+>/g," ").replace(/&nbsp;/gi," ").replace(/&amp;/gi,"&").replace(/&#39;/gi,"'").replace(/&quot;/gi,'"').replace(/\s+/g," ").trim();if(!a)throw new Error("Documentation page returned no readable text");return a.slice(0,3e4)}finally{clearTimeout(s)}}static async summarizeForActiveFile(e){let s=T.window.activeTextEditor?.document.getText()||"",i=this.detectLibrary(s)?.name||"NumPy",a=await T.window.showInputBox({prompt:"Which library documentation should HyperCursor fetch?",value:i,placeHolder:"NumPy, Pandas, or React"});if(!a)return;let n=this.findLibrary(a);if(!n){T.window.showErrorMessage("Supported libraries: NumPy, Pandas, and React.");return}await T.window.withProgress({location:T.ProgressLocation.Notification,title:`Fetching ${n.name} documentation...`},async()=>{try{let c=await this.download(n);e(`Summarize the official ${n.name} documentation below for a developer working in this project. Focus on the most useful APIs, common patterns, correct examples, and important gotchas. Keep the answer practical and concise. Mention that the source is ${n.url}.
 
 DOCUMENTATION:
-${docs}`);
-        } catch (error) {
-          vscode10.window.showErrorMessage(`Could not fetch ${library.name} documentation: ${error.message || "unknown error"}`);
-        }
-      }
-    );
-  }
-};
-
-// src/extension.ts
-var statusBarItem;
-var chatProvider;
-function activate(context) {
-  console.log("HyperCursor extension activated");
-  ConversationManager.initialize();
-  chatProvider = new HyperCursorChatViewProvider(context.extensionUri);
-  context.subscriptions.push(
-    vscode11.window.registerWebviewViewProvider(
-      HyperCursorChatViewProvider.viewType,
-      chatProvider
-    )
-  );
-  const inlineCompletionProvider = new HyperCursorInlineCompletionProvider();
-  context.subscriptions.push(
-    vscode11.languages.registerInlineCompletionItemProvider(
-      [{ scheme: "file" }, { scheme: "untitled" }],
-      inlineCompletionProvider
-    )
-  );
-  context.subscriptions.push(
-    vscode11.commands.registerCommand("hyperCursor.focusChat", () => {
-      vscode11.commands.executeCommand("hyperCursorView.focus");
-    }),
-    vscode11.commands.registerCommand("hyperCursor.openFloatingChat", () => {
-      chatProvider.openFloatingWindow();
-    }),
-    vscode11.commands.registerCommand("hyperCursor.inlineEdit", () => {
-      DiffEditProvider.handleInlineEdit(chatProvider);
-    }),
-    vscode11.commands.registerCommand("hyperCursor.explainCode", () => {
-      DiffEditProvider.handleExplainCode(chatProvider);
-    }),
-    vscode11.commands.registerCommand("hyperCursor.refactorCode", () => {
-      DiffEditProvider.handleRefactorCode(chatProvider);
-    }),
-    vscode11.commands.registerCommand("hyperCursor.fixCode", () => {
-      DiffEditProvider.handleFixCode(chatProvider);
-    }),
-    vscode11.commands.registerCommand("hyperCursor.generateTests", () => {
-      DiffEditProvider.handleGenerateTests(chatProvider);
-    }),
-    vscode11.commands.registerCommand("hyperCursor.fetchLibraryDocs", () => {
-      LibraryDocsService.summarizeForActiveFile((prompt) => chatProvider.handleExternalPrompt(prompt, true));
-    }),
-    vscode11.commands.registerCommand("hyperCursor.indexCodebase", async () => {
-      const count = await CodebaseIndexService.rebuild();
-      vscode11.window.showInformationMessage(`HyperCursor indexed ${count} files in this workspace.`);
-    }),
-    vscode11.commands.registerCommand("hyperCursor.switchToPlanMode", () => {
-      chatProvider.setMode("plan");
-    }),
-    vscode11.commands.registerCommand("hyperCursor.switchToCodeMode", () => {
-      chatProvider.setMode("code");
-    }),
-    vscode11.commands.registerCommand("hyperCursor.selectFile", () => {
-      chatProvider.attachFileByName();
-    }),
-    vscode11.commands.registerCommand("hyperCursor.copyTerminalOutput", () => {
-      chatProvider.copyLastTerminalOutput();
-    }),
-    vscode11.commands.registerCommand("hyperCursor.viewConversations", () => {
-      chatProvider.viewConversations();
-    })
-  );
-  statusBarItem = vscode11.window.createStatusBarItem(vscode11.StatusBarAlignment.Right, 100);
-  statusBarItem.command = "hyperCursor.openFloatingChat";
-  updateStatusBar();
-  statusBarItem.show();
-  context.subscriptions.push(statusBarItem);
-  context.subscriptions.push(
-    vscode11.workspace.onDidChangeConfiguration((e) => {
-      if (e.affectsConfiguration("hyperCursor")) {
-        updateStatusBar();
-      }
-    })
-  );
-}
-function updateStatusBar() {
-  const config = getConfig();
-  statusBarItem.text = `$(sparkle) HyperCursor`;
-  statusBarItem.tooltip = `Click to open floating chat
-Provider: ${config.provider}
-Plan: ${config.planModeModel}
-Code: ${config.codeModeModel}`;
-}
-function deactivate() {
-}
-// Annotate the CommonJS export names for ESM import in node:
-0 && (module.exports = {
-  activate,
-  deactivate
-});
+${c}`)}catch(c){T.window.showErrorMessage(`Could not fetch ${n.name} documentation: ${c.message||"unknown error"}`)}})}};var q,C;function Pe(r){console.log("HyperCursor extension activated"),S.initialize(),C=new z(r.extensionUri),r.subscriptions.push(C),r.subscriptions.push(u.window.registerWebviewViewProvider(z.viewType,C));let e=new K;r.subscriptions.push(u.languages.registerInlineCompletionItemProvider([{scheme:"file"},{scheme:"untitled"}],e)),r.subscriptions.push(u.commands.registerCommand("hyperCursor.focusChat",()=>{u.commands.executeCommand("hyperCursorView.focus")}),u.commands.registerCommand("hyperCursor.openFloatingChat",()=>{C.openFloatingWindow()}),u.commands.registerCommand("hyperCursor.inlineEdit",()=>{L.handleInlineEdit(C)}),u.commands.registerCommand("hyperCursor.explainCode",()=>{L.handleExplainCode(C)}),u.commands.registerCommand("hyperCursor.refactorCode",()=>{L.handleRefactorCode(C)}),u.commands.registerCommand("hyperCursor.fixCode",()=>{L.handleFixCode(C)}),u.commands.registerCommand("hyperCursor.generateTests",()=>{L.handleGenerateTests(C)}),u.commands.registerCommand("hyperCursor.fetchLibraryDocs",()=>{ee.summarizeForActiveFile(t=>C.handleExternalPrompt(t,!0))}),u.commands.registerCommand("hyperCursor.indexCodebase",async()=>{let t=await U.rebuild();u.window.showInformationMessage(`HyperCursor indexed ${t} files in this workspace.`)}),u.commands.registerCommand("hyperCursor.switchToPlanMode",()=>{C.setMode("plan")}),u.commands.registerCommand("hyperCursor.switchToCodeMode",()=>{C.setMode("code")}),u.commands.registerCommand("hyperCursor.selectFile",()=>{C.attachFileByName()}),u.commands.registerCommand("hyperCursor.copyTerminalOutput",()=>{C.copyLastTerminalOutput()}),u.commands.registerCommand("hyperCursor.viewConversations",()=>{C.viewConversations()})),q=u.window.createStatusBarItem(u.StatusBarAlignment.Right,100),q.command="hyperCursor.openFloatingChat",fe(),q.show(),r.subscriptions.push(q),r.subscriptions.push(u.workspace.onDidChangeConfiguration(t=>{t.affectsConfiguration("hyperCursor")&&fe()}))}function fe(){let r=_();q.text="$(sparkle) HyperCursor",q.tooltip=`Click to open floating chat
+Provider: ${r.provider}
+Plan: ${r.planModeModel}
+Code: ${r.codeModeModel}`}function Ie(){C?.dispose()}0&&(module.exports={activate,deactivate});

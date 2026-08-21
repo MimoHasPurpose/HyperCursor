@@ -1,4 +1,6 @@
 import * as vscode from 'vscode';
+import * as path from 'path';
+import * as fs from 'fs';
 import { LLMService, ChatMessage, getConfig, getModeRuntime, AgentMode } from '../services/llmService';
 import { getActiveEditorContext, insertAtCursor, replaceSelection } from '../utils/editorUtils';
 import { ConversationManager } from '../services/conversationManager';
@@ -25,7 +27,7 @@ interface QueuedPrompt {
     includeContext: boolean;
 }
 
-export class HyperCursorChatViewProvider implements vscode.WebviewViewProvider {
+export class HyperCursorChatViewProvider implements vscode.WebviewViewProvider, vscode.Disposable {
     public static readonly viewType = 'hyperCursorView';
     private _view?: vscode.WebviewView;
     private _panel?: vscode.WebviewPanel;
@@ -41,9 +43,21 @@ export class HyperCursorChatViewProvider implements vscode.WebviewViewProvider {
     private _pendingPrompts: Array<{ prompt: string; includeContext: boolean }> = [];
     private _messageQueue: QueuedPrompt[] = [];
     private _nextQueueId = 1;
+    private _disposables: vscode.Disposable[] = [];
     private static readonly MAX_QUEUED_MESSAGES = 20;
 
     constructor(private readonly _extensionUri: vscode.Uri) {}
+
+    public dispose() {
+        this._cancellationTokenSource?.cancel();
+        this._cancellationTokenSource?.dispose();
+        this._cancellationTokenSource = undefined;
+        for (const d of this._disposables) {
+            d.dispose();
+        }
+        this._disposables = [];
+        this._targets.clear();
+    }
 
     public resolveWebviewView(
         webviewView: vscode.WebviewView,
@@ -56,16 +70,30 @@ export class HyperCursorChatViewProvider implements vscode.WebviewViewProvider {
             localResourceRoots: [this._extensionUri]
         };
         this._bindWebview(webviewView.webview, 'sidebar');
-        webviewView.onDidDispose(() => this._targets.delete(webviewView.webview));
+        this._disposables.push(
+            webviewView.onDidDispose(() => this._targets.delete(webviewView.webview))
+        );
     }
 
     private _bindWebview(webview: vscode.Webview, layout: 'sidebar' | 'panel') {
         const logoUri = webview.asWebviewUri(
             vscode.Uri.joinPath(this._extensionUri, 'media', 'logo.svg')
         ).toString();
-        webview.html = getChatHtml(layout, logoUri);
+        const mediaPath = path.join(this._extensionUri.fsPath, 'media');
+        let stickerName = 'spongebob.gif';
+        try {
+            if (fs.existsSync(mediaPath)) {
+                const files = fs.readdirSync(mediaPath);
+                const match = files.find((f: string) => /\.(gif|png|jpg|jpeg|webp)$/i.test(f) && f !== 'logo.svg');
+                if (match) stickerName = match;
+            }
+        } catch {}
+        const spongebobUri = webview.asWebviewUri(
+            vscode.Uri.joinPath(this._extensionUri, 'media', stickerName)
+        ).toString();
+        webview.html = getChatHtml(layout, logoUri, spongebobUri);
         this._targets.add(webview);
-        webview.onDidReceiveMessage((data) => {
+        const msgDisposable = webview.onDidReceiveMessage((data) => {
             void this._onWebviewMessage(data).catch((error) => {
                 console.error('HyperCursor webview message failed:', error);
                 if (data?.type === 'sendMessage' && this._isGenerating) {
@@ -74,6 +102,7 @@ export class HyperCursorChatViewProvider implements vscode.WebviewViewProvider {
                 vscode.window.showErrorMessage(error instanceof Error ? error.message : 'HyperCursor action failed');
             });
         });
+        this._disposables.push(msgDisposable);
         this._updateModelList();
         this._syncUiState();
         if (this._messages.length > 0) {
@@ -104,12 +133,14 @@ export class HyperCursorChatViewProvider implements vscode.WebviewViewProvider {
             );
 
             this._bindWebview(this._panel.webview, 'panel');
-            this._panel.onDidDispose(() => {
-                if (this._panel) {
-                    this._targets.delete(this._panel.webview);
-                }
-                this._panel = undefined;
-            });
+            this._disposables.push(
+                this._panel.onDidDispose(() => {
+                    if (this._panel) {
+                        this._targets.delete(this._panel.webview);
+                    }
+                    this._panel = undefined;
+                })
+            );
         }
 
         vscode.window.showInformationMessage('HyperCursor opened beside the active editor.');
@@ -117,8 +148,17 @@ export class HyperCursorChatViewProvider implements vscode.WebviewViewProvider {
 
     private async _onWebviewMessage(data: any) {
         switch (data.type) {
+            case 'webviewReady':
+                // The initial post can occur before the webview script has attached
+                // its message listener. Re-send the state once it confirms readiness.
+                await this._updateModelList();
+                this._syncUiState();
+                if (this._messages.length > 0) {
+                    this._post({ type: 'restoreHistory', messages: this._messages });
+                }
+                break;
             case 'sendMessage':
-                await this._handleSendMessage(data.text, data.includeContext);
+                await this._handleSendMessage(data.text, data.includeContext, false, data.images);
                 break;
             case 'cancelGeneration':
                 this._cancellationTokenSource?.cancel();
@@ -253,7 +293,7 @@ export class HyperCursorChatViewProvider implements vscode.WebviewViewProvider {
 
         const picked = await vscode.window.showQuickPick(
             conversations.map((c) => ({
-                label: `${c.mode === 'plan' ? 'Plan' : 'Code'} · ${c.messageCount} messages`,
+                label: `${c.id} · ${c.mode === 'plan' ? 'Plan' : 'Code'} · ${c.messageCount} messages`,
                 description: new Date(c.timestamp).toLocaleString(),
                 detail: c.preview,
                 conv: c
@@ -299,16 +339,32 @@ export class HyperCursorChatViewProvider implements vscode.WebviewViewProvider {
 
     private async _updateModelList() {
         if (this._targets.size === 0) return;
+        const initialConfig = getConfig();
+        const activeModel = this._mode === 'plan' ? initialConfig.planModeModel : initialConfig.codeModeModel;
+
+        // Post current active model immediately so UI never stays stuck on "Loading models..."
+        this._post({
+            type: 'modelList',
+            models: [activeModel],
+            currentModel: activeModel,
+            mode: this._mode,
+            provider: initialConfig.provider,
+            baseUrl: initialConfig.baseUrl
+        });
+
         try {
             const models = await LLMService.fetchAvailableModels();
-            const currentConfig = getConfig();
+            if (this._targets.size === 0) return;
+            const updatedConfig = getConfig();
+            const currentModel = this._mode === 'plan' ? updatedConfig.planModeModel : updatedConfig.codeModeModel;
+            const finalModels = (models && models.length > 0) ? models : [currentModel];
             this._post({
                 type: 'modelList',
-                models,
-                currentModel: this._mode === 'plan' ? currentConfig.planModeModel : currentConfig.codeModeModel,
+                models: finalModels,
+                currentModel,
                 mode: this._mode,
-                provider: currentConfig.provider,
-                baseUrl: currentConfig.baseUrl
+                provider: updatedConfig.provider,
+                baseUrl: updatedConfig.baseUrl
             });
         } catch (e) {
             console.error('Failed to post model list:', e);
@@ -424,9 +480,11 @@ export class HyperCursorChatViewProvider implements vscode.WebviewViewProvider {
         this._attachedFiles = refreshed;
     }
 
-    private async _handleSendMessage(userPrompt: string, includeContext: boolean, fromQueue = false) {
+    private async _handleSendMessage(userPrompt: string, includeContext: boolean, fromQueue = false, images?: string[]) {
         if (this._targets.size === 0) return;
-        if (typeof userPrompt !== 'string' || !userPrompt.trim()) return;
+        const hasText = typeof userPrompt === 'string' && userPrompt.trim();
+        const hasImages = Array.isArray(images) && images.length > 0;
+        if (!hasText && !hasImages) return;
         if (this._isGenerating && !fromQueue) {
             this._enqueueMessage(userPrompt.trim(), includeContext);
             return;
@@ -478,13 +536,17 @@ export class HyperCursorChatViewProvider implements vscode.WebviewViewProvider {
 
         if (generation !== this._generation) return;
 
-        const userMsg: ChatMessage = { role: 'user', content: fullPrompt };
+        const userMsg: ChatMessage = {
+            role: 'user',
+            content: fullPrompt,
+            ...(hasImages ? { images } : {})
+        };
         this._messages.push(userMsg);
 
         this._post({
             type: 'userMessage',
-            text: userPrompt,
-            displayText: userPrompt,
+            text: userPrompt || 'Image attached',
+            displayText: userPrompt || 'Image attached',
             contextAttached: (includeContext && !!editorContext) || this._attachedFiles.length > 0,
             attachedFiles: this._attachedFiles.map((f) => f.relativePath)
         });

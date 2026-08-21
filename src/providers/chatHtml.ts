@@ -1,4 +1,4 @@
-export function getChatHtml(layout: 'sidebar' | 'panel', logoUri: string): string {
+export function getChatHtml(layout: 'sidebar' | 'panel', logoUri: string, spongebobUri?: string): string {
     return `<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -7,34 +7,30 @@ export function getChatHtml(layout: 'sidebar' | 'panel', logoUri: string): strin
     <title>HyperCursor</title>
     <style>
         :root {
-            --bg: var(--vscode-sideBar-background);
-            --fg: var(--vscode-foreground);
-            --muted: var(--vscode-descriptionForeground, rgba(255,255,255,.55));
-            --border: var(--vscode-widget-border, rgba(127,127,127,.28));
-            --accent: var(--vscode-button-background);
-            --accent-fg: var(--vscode-button-foreground);
-            --accent-hover: var(--vscode-button-hoverBackground);
-            --editor: var(--vscode-editor-background);
-            --input: var(--vscode-input-background);
-            --focus: var(--vscode-focusBorder);
+            --bg: var(--vscode-sideBar-background, #1e1e1e);
+            --fg: var(--vscode-foreground, #cccccc);
+            --muted: var(--vscode-descriptionForeground, rgba(255,255,255,0.55));
+            --border: var(--vscode-widget-border, rgba(127,127,127,0.2));
+            --accent: var(--vscode-button-background, #0e639c);
+            --accent-fg: var(--vscode-button-foreground, #ffffff);
+            --accent-hover: var(--vscode-button-hoverBackground, #1177bb);
+            --editor: var(--vscode-editor-background, #1e1e1e);
+            --input-bg: var(--vscode-input-background, #252526);
+            --input-fg: var(--vscode-input-foreground, #cccccc);
+            --input-border: var(--vscode-input-border, rgba(127,127,127,0.3));
+            --focus: var(--vscode-focusBorder, #007acc);
             --danger: var(--vscode-errorForeground, #f87171);
-            --radius: 10px;
-            --funk-cyan: #20E3B2;
-            --funk-blue: #29B6F6;
-            --funk-violet: #7C4DFF;
+            --radius: 6px;
         }
 
         * { box-sizing: border-box; margin: 0; padding: 0; }
-
-        html, body { height: 100%; }
+        html, body { height: 100%; width: 100%; overflow: hidden; }
 
         body {
-            font-family: var(--vscode-font-family, ui-sans-serif, system-ui, sans-serif);
-            font-size: 13px;
+            font-family: var(--vscode-editor-font-family, 'Cascadia Code', Consolas, 'Courier New', monospace);
+            font-size: 12px;
             color: var(--fg);
             background: var(--bg);
-            display: flex;
-            justify-content: center;
         }
 
         .app {
@@ -46,50 +42,52 @@ export function getChatHtml(layout: 'sidebar' | 'panel', logoUri: string): strin
             min-height: 0;
         }
 
-        body.layout-panel {
-            background: var(--editor);
-        }
-
         body.layout-panel .app {
-            max-width: 880px;
+            max-width: 900px;
+            margin: 0 auto;
         }
 
+        /* Topbar */
         .topbar {
             display: flex;
             align-items: center;
+            justify-content: space-between;
             gap: 8px;
-            padding: 10px 12px;
+            padding: 8px 12px;
             border-bottom: 1px solid var(--border);
+            background: color-mix(in srgb, var(--bg) 95%, #ffffff 5%);
             flex-shrink: 0;
         }
 
         .brand {
+            display: flex;
+            flex-direction: column;
             min-width: 0;
-            flex: 1;
+            font-family: var(--vscode-editor-font-family, 'Cascadia Code', Consolas, 'Courier New', monospace);
         }
 
         .brand-name {
-            font-size: 11px;
-            font-weight: 650;
-            letter-spacing: 0.08em;
-            text-transform: uppercase;
-        }
-
-        .brand-sub {
-            font-size: 10px;
-            color: var(--muted);
-            margin-top: 1px;
+            font-size: 12.5px;
+            font-weight: 600;
+            color: var(--fg);
             white-space: nowrap;
             overflow: hidden;
             text-overflow: ellipsis;
+            font-family: var(--vscode-editor-font-family, 'Cascadia Code', Consolas, 'Courier New', monospace);
+        }
+
+        .brand-sub {
+            font-size: 9.5px;
+            color: var(--muted);
+            font-family: var(--vscode-editor-font-family, 'Cascadia Code', Consolas, 'Courier New', monospace);
         }
 
         .segment {
             display: inline-flex;
             padding: 2px;
             border: 1px solid var(--border);
-            border-radius: 8px;
-            background: color-mix(in srgb, var(--fg) 5%, transparent);
+            border-radius: var(--radius);
+            background: var(--input-bg);
             flex-shrink: 0;
         }
 
@@ -97,31 +95,38 @@ export function getChatHtml(layout: 'sidebar' | 'panel', logoUri: string): strin
             border: 0;
             background: transparent;
             color: var(--muted);
-            padding: 4px 9px;
-            border-radius: 6px;
+            padding: 3px 10px;
+            border-radius: calc(var(--radius) - 2px);
             font-size: 11px;
-            font-weight: 600;
+            font-weight: 500;
             cursor: pointer;
+            transition: all 0.15s ease;
         }
 
         .segment button.active {
-            background: var(--editor);
-            color: var(--fg);
-            box-shadow: 0 1px 0 rgba(0,0,0,.2);
+            background: var(--accent);
+            color: var(--accent-fg);
+            font-weight: 600;
         }
 
-        .icon-row { display: flex; gap: 2px; flex-shrink: 0; }
+        .icon-row {
+            display: flex;
+            align-items: center;
+            gap: 2px;
+            flex-shrink: 0;
+        }
 
         .icon-btn {
-            width: 28px;
-            height: 28px;
+            width: 26px;
+            height: 26px;
             border: 0;
-            border-radius: 7px;
+            border-radius: var(--radius);
             background: transparent;
             color: var(--muted);
             cursor: pointer;
             display: grid;
             place-items: center;
+            transition: background 0.15s ease, color 0.15s ease;
         }
 
         .icon-btn:hover {
@@ -129,156 +134,139 @@ export function getChatHtml(layout: 'sidebar' | 'panel', logoUri: string): strin
             color: var(--fg);
         }
 
-        .icon-btn svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.8; }
-
-        .model-row {
-            display: flex;
-            align-items: center;
-            gap: 8px;
-            padding: 8px 12px;
-            border-bottom: 1px solid var(--border);
-            flex-shrink: 0;
+        .icon-btn svg {
+            width: 14px;
+            height: 14px;
+            fill: none;
+            stroke: currentColor;
+            stroke-width: 1.8;
         }
 
-        .model-label {
-            font-size: 10px;
-            font-weight: 600;
-            color: var(--muted);
-            letter-spacing: 0.04em;
-            text-transform: uppercase;
-            white-space: nowrap;
-        }
-
-        select {
-            flex: 1;
-            min-width: 0;
-            height: 28px;
-            border: 1px solid var(--border);
-            border-radius: 8px;
-            background: var(--input);
-            color: var(--fg);
-            padding: 0 8px;
-            font-size: 12px;
-            outline: none;
-        }
-
-        select:focus { border-color: var(--focus); }
-
+        /* Thread & Messages */
         .thread {
             flex: 1;
             min-height: 0;
             position: relative;
             overflow: hidden;
+            display: flex;
+            flex-direction: column;
         }
 
         .messages {
-            height: 100%;
+            flex: 1;
             overflow-y: auto;
-            padding: 18px 14px 36px;
+            padding: 12px 14px 20px;
+            display: flex;
+            flex-direction: column;
+            gap: 14px;
         }
 
         .empty {
-            position: relative;
             display: flex;
             flex-direction: column;
             align-items: center;
             justify-content: center;
             text-align: center;
-            min-height: 78%;
+            height: 100%;
             color: var(--muted);
-            padding: 28px 16px;
-            gap: 10px;
-            overflow: hidden;
-            isolation: isolate;
+            padding: 24px;
+            gap: 8px;
         }
 
-        .empty::before, .empty::after { display: none; }
-
         .empty-mark {
-            width: 64px;
-            height: 64px;
-            border-radius: 18px;
+            width: 130px;
+            height: 130px;
             display: grid;
             place-items: center;
-            margin-bottom: 4px;
-            background: color-mix(in srgb, var(--editor) 70%, #0b1220);
-            border: 1px solid color-mix(in srgb, var(--funk-cyan) 45%, var(--border));
-            box-shadow:
-                0 0 0 1px color-mix(in srgb, var(--funk-violet) 25%, transparent),
-                0 10px 28px rgba(0,0,0,.28),
-                0 0 24px color-mix(in srgb, var(--funk-cyan) 18%, transparent);
-            animation: logoPulse 3.6s ease-in-out infinite;
+            margin-bottom: 12px;
+            filter: drop-shadow(0 6px 14px rgba(0,0,0,0.35));
+            animation: stickerFloat 3s ease-in-out infinite;
         }
 
         .empty-mark img {
-            width: 42px;
-            height: 42px;
+            max-width: 100%;
+            max-height: 100%;
             object-fit: contain;
             display: block;
         }
 
-        @keyframes logoPulse {
-            0%, 100% { transform: translateY(0); box-shadow: 0 0 0 1px color-mix(in srgb, var(--funk-violet) 25%, transparent), 0 10px 28px rgba(0,0,0,.28), 0 0 24px color-mix(in srgb, var(--funk-cyan) 18%, transparent); }
-            50% { transform: translateY(-2px); box-shadow: 0 0 0 1px color-mix(in srgb, var(--funk-cyan) 35%, transparent), 0 14px 32px rgba(0,0,0,.32), 0 0 32px color-mix(in srgb, var(--funk-blue) 22%, transparent); }
-        }
-
-        .empty-kicker {
-            font-size: 10px;
-            font-weight: 700;
-            letter-spacing: 0.18em;
-            text-transform: uppercase;
-            color: var(--funk-cyan);
+        @keyframes stickerFloat {
+            0%, 100% { transform: translateY(0); }
+            50% { transform: translateY(-6px); }
         }
 
         .empty h2 {
-            font-size: 18px;
-            font-weight: 700;
-            letter-spacing: -0.02em;
+            font-size: 15px;
+            font-weight: 600;
             color: var(--fg);
+            margin-bottom: 6px;
         }
 
         .empty p {
-            font-size: 12px;
-            line-height: 1.6;
-            max-width: 260px;
+            font-size: 11.5px;
+            max-width: 240px;
+            line-height: 1.5;
         }
 
-        .msg { margin: 0 0 16px; }
-        .msg.user { display: flex; justify-content: flex-end; }
+        .msg {
+            display: flex;
+            flex-direction: column;
+            max-width: 100%;
+        }
+
+        .msg.user {
+            align-items: flex-end;
+        }
+
+        .msg.assistant {
+            align-items: flex-start;
+        }
 
         .bubble {
-            max-width: 100%;
-            line-height: 1.55;
+            line-height: 1.5;
+            font-size: 12.5px;
+            max-width: 90%;
+            word-wrap: break-word;
         }
 
         .msg.user .bubble {
-            max-width: 92%;
-            background: color-mix(in srgb, var(--accent) 18%, var(--editor));
-            border: 1px solid color-mix(in srgb, var(--accent) 35%, var(--border));
-            border-radius: 12px 12px 4px 12px;
-            padding: 8px 11px;
+            background: color-mix(in srgb, var(--accent) 25%, var(--input-bg));
+            border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--border));
+            border-radius: 12px 12px 2px 12px;
+            padding: 8px 12px;
+            color: var(--fg);
         }
 
-        .msg.assistant .bubble { color: var(--fg); }
+        .msg.assistant .bubble {
+            background: var(--input-bg);
+            border: 1px solid var(--border);
+            border-radius: 12px 12px 12px 2px;
+            padding: 10px 14px;
+            color: var(--fg);
+            width: 100%;
+        }
 
         .context-tag {
             font-size: 10px;
             color: var(--muted);
             margin-bottom: 4px;
+            display: flex;
+            align-items: center;
+            gap: 4px;
         }
 
         pre {
             background: var(--editor);
             border: 1px solid var(--border);
-            border-radius: 8px;
+            border-radius: 6px;
             padding: 10px;
-            margin: 10px 0;
+            margin: 8px 0;
             overflow-x: auto;
         }
 
         code {
-            font-family: var(--vscode-editor-font-family, ui-monospace, monospace);
-            font-size: 12px;
+            font-family: var(--vscode-editor-font-family, monospace);
+            font-size: 11.5px;
         }
 
         .code-actions {
@@ -286,148 +274,40 @@ export function getChatHtml(layout: 'sidebar' | 'panel', logoUri: string): strin
             flex-wrap: wrap;
             justify-content: flex-end;
             gap: 6px;
-            margin-top: 8px;
+            margin-top: 6px;
         }
 
         .action-btn {
             border: 1px solid var(--border);
             background: transparent;
             color: var(--fg);
-            border-radius: 6px;
-            padding: 3px 8px;
-            font-size: 11px;
+            border-radius: 4px;
+            padding: 2px 8px;
+            font-size: 10.5px;
             cursor: pointer;
         }
 
-        .action-btn:hover { background: color-mix(in srgb, var(--fg) 8%, transparent); }
-        .apply-btn { border-color: color-mix(in srgb, var(--accent) 50%, var(--border)); }
+        .action-btn:hover { background: color-mix(in srgb, var(--fg) 10%, transparent); }
+        .apply-btn { border-color: color-mix(in srgb, var(--accent) 50%, var(--border)); color: var(--accent-hover); }
 
         .error-banner {
             border: 1px solid color-mix(in srgb, var(--danger) 40%, var(--border));
             background: color-mix(in srgb, var(--danger) 10%, transparent);
             color: var(--danger);
-            border-radius: 8px;
-            padding: 10px 12px;
-            font-size: 12px;
-            margin-bottom: 12px;
+            border-radius: 6px;
+            padding: 8px 12px;
+            font-size: 11.5px;
+            margin-bottom: 8px;
         }
 
-        .fish-pond {
-            position: absolute;
-            left: 0;
-            right: 0;
-            bottom: 0;
-            height: 56px;
-            overflow: hidden;
-            pointer-events: none;
-            z-index: 2;
-            opacity: .88;
-            mask-image: none;
-        }
-
-        .fish-pond.hidden { display: none; }
-
-        .fish-lane {
-            position: absolute;
-            left: -40px;
-            will-change: left, transform;
-        }
-
-        .fish-lane .fish {
-            width: 36px;
-            height: 18px;
-            display: block;
-            filter: drop-shadow(0 1px 1px rgba(0,0,0,.15));
-        }
-
-        .lane-a {
-            bottom: 28px;
-            animation: swimAcross 22s linear infinite;
-        }
-
-        .lane-b {
-            bottom: 10px;
-            animation: swimAcross 28s linear infinite reverse;
-            animation-delay: -8s;
-        }
-
-        .lane-b .fish { width: 28px; height: 14px; opacity: .85; }
-
-        .lane-c {
-            bottom: 38px;
-            animation: swimAcross 34s linear infinite;
-            animation-delay: -14s;
-        }
-
-        .lane-c .fish { width: 22px; height: 11px; opacity: .7; }
-        .lane-d, .lane-e, .lane-f, .lane-g { bottom: 0; }
-        .lane-d { animation: swimAcross 26s linear infinite reverse; animation-delay: -5s; }
-        .lane-e { animation: swimAcross 20s linear infinite; animation-delay: -11s; }
-        .lane-f { animation: swimAcross 32s linear infinite reverse; animation-delay: -17s; }
-        .lane-g { animation: swimAcross 24s linear infinite; animation-delay: -20s; }
-        .lane-d .fish { width: 30px; height: 15px; }
-        .lane-e .fish { width: 25px; height: 13px; }
-        .lane-f .fish { width: 42px; height: 21px; }
-        .lane-g .fish { width: 20px; height: 10px; }
-
-        .fish-swim {
-            transform-origin: 24px 12px;
-            animation: glide 2.4s ease-in-out infinite;
-        }
-
-        .fish-swim .tail {
-            transform-origin: 8px 12px;
-            animation: tailFlick 0.7s ease-in-out infinite;
-        }
-
-        .fish-swim .fin {
-            transform-origin: 24px 12px;
-            animation: finWave 1.1s ease-in-out infinite;
-        }
-
-        .lane-b .fish-swim { animation-duration: 2.8s; }
-        .lane-c .fish-swim { animation-duration: 3.2s; }
-
-        @keyframes swimAcross {
-            0% { left: -48px; transform: scaleX(1); }
-            46% { left: calc(100% - 4px); transform: scaleX(1); }
-            50% { left: calc(100% - 4px); transform: scaleX(-1); }
-            96% { left: -48px; transform: scaleX(-1); }
-            100% { left: -48px; transform: scaleX(1); }
-        }
-
-        @keyframes glide {
-            0%, 100% { transform: translateY(0) rotate(-2deg); }
-            50% { transform: translateY(-3px) rotate(2deg); }
-        }
-
-        @keyframes tailFlick {
-            0%, 100% { transform: rotate(-12deg) scaleX(.95); }
-            50% { transform: rotate(14deg) scaleX(1.05); }
-        }
-
-        @keyframes finWave {
-            0%, 100% { transform: rotate(-4deg); }
-            50% { transform: rotate(6deg); }
-        }
-
-        .composer {
-            flex-shrink: 0;
-            margin: 8px 10px 10px;
-            padding: 8px;
-            border: 1px solid var(--border);
-            border-radius: 12px;
-            background: var(--editor);
-        }
-
+        /* Message Queue */
         .message-queue {
             display: none;
-            flex-shrink: 0;
-            margin: 0 6px 6px;
-            padding: 7px 10px;
-            border: 1px solid #3a3b3c;
-            border-radius: 10px;
-            background: #202122;
+            margin: 0 8px 6px;
+            padding: 6px 10px;
+            border: 1px solid var(--border);
+            border-radius: var(--radius);
+            background: var(--input-bg);
         }
 
         .message-queue.visible { display: block; }
@@ -436,38 +316,26 @@ export function getChatHtml(layout: 'sidebar' | 'panel', logoUri: string): strin
             display: flex;
             align-items: center;
             justify-content: space-between;
-            color: #929292;
-            font-size: 11px;
+            color: var(--muted);
+            font-size: 10.5px;
             margin-bottom: 4px;
         }
 
         .queue-clear, .queue-remove {
             border: 0;
             background: transparent;
-            color: #858585;
+            color: var(--muted);
             cursor: pointer;
-            padding: 2px 4px;
         }
-
-        .queue-clear:hover, .queue-remove:hover { color: #d4d4d4; }
+        .queue-clear:hover, .queue-remove:hover { color: var(--fg); }
 
         .queue-item {
             display: flex;
             align-items: center;
-            gap: 7px;
-            min-width: 0;
-            padding: 4px 0;
-            color: #c7c7c7;
-            font-size: 12px;
-        }
-
-        .queue-item::before {
-            content: "";
-            width: 5px;
-            height: 5px;
-            flex: 0 0 5px;
-            border-radius: 50%;
-            background: #858585;
+            gap: 6px;
+            font-size: 11px;
+            color: var(--fg);
+            padding: 2px 0;
         }
 
         .queue-text {
@@ -475,11 +343,23 @@ export function getChatHtml(layout: 'sidebar' | 'panel', logoUri: string): strin
             overflow: hidden;
             text-overflow: ellipsis;
             white-space: nowrap;
+            flex: 1;
         }
 
-        .queue-remove { margin-left: auto; font-size: 16px; line-height: 1; }
+        /* Composer Footer */
+        .composer {
+            flex-shrink: 0;
+            margin: 0 8px 10px;
+            padding: 8px;
+            border: 1px solid var(--border);
+            border-radius: 10px;
+            background: var(--input-bg);
+            display: flex;
+            flex-direction: column;
+            gap: 6px;
+        }
 
-        .chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 2px 6px; }
+        .chips { display: flex; flex-wrap: wrap; gap: 4px; }
 
         .file-chip {
             display: inline-flex;
@@ -487,196 +367,231 @@ export function getChatHtml(layout: 'sidebar' | 'panel', logoUri: string): strin
             gap: 4px;
             font-size: 10px;
             padding: 2px 8px;
-            border-radius: 999px;
+            border-radius: 12px;
             border: 1px solid var(--border);
-            color: var(--muted);
+            background: color-mix(in srgb, var(--fg) 5%, transparent);
+            color: var(--fg);
         }
 
         .file-chip button {
             border: 0;
             background: none;
-            color: inherit;
+            color: var(--muted);
             cursor: pointer;
+            font-size: 12px;
+            line-height: 1;
         }
+        .file-chip button:hover { color: var(--danger); }
 
         textarea {
             width: 100%;
+            min-height: 44px;
+            max-height: 140px;
             border: 0;
-            resize: none;
+            resize: vertical;
             outline: none;
             background: transparent;
-            color: var(--fg);
-            font: inherit;
-            height: 64px;
-            padding: 4px 6px 8px;
+            color: var(--input-fg);
+            font-family: inherit;
+            font-size: 12.5px;
+            line-height: 1.45;
+            padding: 4px 6px;
         }
+
+        textarea::placeholder {
+            color: var(--muted);
+        }
+
+        .file-access { display: none; }
+        .file-access.open { display: block; margin-bottom: 4px; }
+        .file-access input {
+            width: 100%;
+            height: 28px;
+            padding: 0 8px;
+            border: 1px solid var(--focus);
+            border-radius: var(--radius);
+            background: var(--editor);
+            color: var(--fg);
+            font-size: 11.5px;
+            outline: none;
+        }
+        .file-access small { font-size: 10px; color: var(--muted); margin-top: 2px; display: block; }
 
         .composer-bar {
             display: flex;
             align-items: center;
             gap: 6px;
+            width: 100%;
         }
 
         .ghost {
             border: 1px solid var(--border);
             background: transparent;
             color: var(--fg);
-            border-radius: 7px;
-            height: 28px;
+            border-radius: 6px;
+            height: 26px;
             padding: 0 8px;
-            font-size: 11px;
+            font-size: 10.5px;
+            font-family: var(--vscode-editor-font-family, 'Cascadia Code', Consolas, 'Courier New', monospace);
+            cursor: pointer;
+            display: inline-flex;
+            align-items: center;
+            gap: 4px;
+            white-space: nowrap;
+        }
+
+        .ghost:hover {
+            background: color-mix(in srgb, var(--fg) 8%, transparent);
+        }
+
+        .permission-wrap {
+            position: relative;
+        }
+
+        .permission-menu {
+            display: none;
+            position: absolute;
+            left: 0;
+            bottom: 32px;
+            width: 230px;
+            padding: 4px;
+            background: var(--input-bg);
+            border: 1px solid var(--border);
+            border-radius: 8px;
+            box-shadow: 0 4px 16px rgba(0,0,0,0.3);
+            z-index: 20;
+        }
+
+        .permission-menu.open { display: block; }
+
+        .permission-option {
+            display: block;
+            width: 100%;
+            padding: 6px 8px;
+            border: 0;
+            border-radius: 4px;
+            background: transparent;
+            color: var(--fg);
+            text-align: left;
             cursor: pointer;
         }
 
-        .ghost:hover { background: color-mix(in srgb, var(--fg) 8%, transparent); }
+        .permission-option:hover, .permission-option.selected {
+            background: color-mix(in srgb, var(--accent) 20%, transparent);
+        }
 
-        .terminal-btn { display: grid; place-items: center; }
-        .terminal-btn::before { display: none; }
-        .terminal-btn svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.8; }
+        .permission-option strong { display: block; font-size: 11px; }
+        .permission-option small { display: block; font-size: 9.5px; color: var(--muted); }
 
-        .context-toggle {
-            display: flex;
-            align-items: center;
-            gap: 5px;
-            font-size: 11px;
-            color: var(--muted);
+        .model-picker {
+            position: relative;
+            flex: 0 1 auto;
+            max-width: 160px;
+            min-width: 90px;
+        }
+
+        .composer-model {
+            width: 100%;
+            height: 26px;
+            padding: 0 8px;
+            border: 1px solid var(--border);
+            border-radius: 6px;
+            background: transparent;
+            color: var(--fg);
+            font-size: 10.5px;
+            font-family: var(--vscode-editor-font-family, 'Cascadia Code', Consolas, 'Courier New', monospace);
+            text-align: left;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
             cursor: pointer;
-            user-select: none;
+        }
+
+        .composer-model:hover {
+            border-color: var(--focus);
+        }
+
+        .model-menu {
+            display: none;
+            position: absolute;
+            right: 0;
+            bottom: 32px;
+            width: 220px;
+            max-height: 200px;
+            overflow-y: auto;
+            padding: 4px;
+            background: var(--input-bg);
+            border: 1px solid var(--border);
+            border-radius: 6px;
+            box-shadow: 0 4px 16px rgba(0,0,0,0.3);
+            z-index: 20;
+        }
+
+        .model-menu.open { display: block; }
+
+        .model-option {
+            display: block;
+            width: 100%;
+            padding: 6px 8px;
+            border: 0;
+            border-radius: 4px;
+            background: transparent;
+            color: var(--fg);
+            font-size: 11px;
+            text-align: left;
+            cursor: pointer;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+
+        .model-option:hover, .model-option.selected {
+            background: var(--accent);
+            color: var(--accent-fg);
         }
 
         .send {
-            margin-left: auto;
-            width: 30px;
-            height: 30px;
-            padding: 0;
-            border: 1px solid var(--border);
+            width: 28px;
+            height: 28px;
+            border: 0;
             border-radius: 50%;
             background: var(--accent);
             color: var(--accent-fg);
             cursor: pointer;
             display: grid;
             place-items: center;
+            flex-shrink: 0;
+            margin-left: auto;
+            transition: background 0.15s ease;
         }
 
         .send:hover { background: var(--accent-hover); }
-        .send svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+        .send svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2.2; }
+
+        .active-file-toggle {
+            display: inline-flex;
+            align-items: center;
+            gap: 4px;
+            font-size: 11px;
+            color: var(--muted);
+            cursor: pointer;
+        }
 
         .typing-dots span {
             display: inline-block;
-            width: 5px;
-            height: 5px;
-            margin-right: 3px;
+            width: 4px;
+            height: 4px;
+            margin-right: 2px;
             border-radius: 50%;
             background: var(--muted);
             animation: typing 1.4s infinite ease-in-out both;
         }
-
         .typing-dots span:nth-child(1) { animation-delay: -0.32s; }
         .typing-dots span:nth-child(2) { animation-delay: -0.16s; }
-
         @keyframes typing {
-            0%, 80%, 100% { transform: scale(0.4); opacity: .4; }
+            0%, 80%, 100% { transform: scale(0.4); opacity: 0.4; }
             40% { transform: scale(1); opacity: 1; }
         }
-
-        /* Flat sky-blue aquarium skin. */
-        :root { --bg: #252526; --editor: #1e1e1e; --input: #2d2d30; --fg: #d4d4d4; --muted: #969696; --border: #454545; --accent: #5a5a5a; --accent-fg: #ffffff; --accent-hover: #6a6a6a; --focus: #888888; }
-        body, body.layout-panel { background: #252526; color: #d4d4d4; font-family: var(--vscode-font-family, "Segoe UI", Arial, sans-serif); }
-        .app { background: #252526; }
-        .topbar { padding: 7px 9px; background: #333333; border-bottom: 1px solid #505050; }
-        .brand-sub, .model-row, .model-label { display: none; }
-        .brand-name { text-transform: none; letter-spacing: 0; font-size: 13px; color: #d4d4d4; }
-        button, select, textarea { font-family: inherit; }
-        .segment button, .icon-btn, .ghost, .action-btn { border-radius: 3px; }
-        .model-row { padding: 4px 8px; }
-        .thread { background: #252526; }
-        .messages { padding: 10px 8px 36px; }
-        .empty { min-height: 78%; }
-        .empty::before, .empty::after { display: none; }
-        .empty-mark, .empty-kicker, .empty h2, .empty p { display: none; }
-        .fish-pond { display: none; }
-        .composer { background: #333333; border-color: #505050; border-radius: 3px; }
-        textarea, select { color: #d4d4d4; background: #2d2d30; border-color: #505050; border-radius: 3px; }
-        .send { background: #d4d4d4; color: #1e1e1e; border-color: #707070; }
-        .send:hover { background: #ffffff; }
-
-        /* Reference-inspired conversation layout. */
-        body, body.layout-panel { background: #171819; color: #c7c7c7; }
-        .app, .thread { background: #171819; }
-        .topbar { height: 58px; padding: 0 8px; background: #171819; border: 0; }
-        .topbar::before { content: "‹"; color: #858585; font-size: 28px; line-height: 1; margin-right: 6px; }
-        .brand-name { color: #c7c7c7; font-size: 16px; font-weight: 400; }
-        .segment { display: none; }
-        .icon-row { margin-left: auto; gap: 4px; }
-        .icon-btn { width: 30px; height: 30px; color: #858585; background: transparent; border: 0; }
-        .icon-btn:hover { background: #262728; color: #d5d5d5; }
-        .model-row { display: none; }
-        .model-row .model-label { display: none; }
-        .model-row select { flex: 1; width: 100%; height: 30px; padding: 0 8px; font-size: 12px; }
-        .messages { padding: 22px 14px 150px; }
-        .msg { margin-bottom: 22px; }
-        .msg.user .bubble { max-width: 82%; padding: 12px 16px; color: #d4d4d4; background: #242526; border: 0; border-radius: 22px; line-height: 1.5; }
-        .msg.assistant .bubble { color: #c7c7c7; line-height: 1.65; }
-        .context-tag { color: #777; }
-        pre { background: #202122; border-color: #38393a; border-radius: 12px; }
-        .composer { position: relative; height: 108px; min-height: 108px; margin: 0 6px 8px; padding: 9px 12px 7px; background: #171819; border: 1px solid #3a3b3c; border-radius: 24px; overflow: visible; }
-        textarea { height: 44px; padding: 2px 6px 6px; background: transparent; border: 0; color: #d4d4d4; font-size: 16px; }
-        textarea::placeholder { color: #5f6061; }
-        .composer-bar {
-            display: grid;
-            grid-template-columns: 30px 30px 30px minmax(0, 1fr) 34px;
-            align-items: center;
-            min-width: 0;
-            min-height: 30px;
-            gap: 8px;
-        }
-        .ghost { width: 30px; height: 30px; padding: 0; border: 0; background: transparent; color: #a8a8a8; font-size: 0; }
-        .ghost::before { content: "+"; font-size: 28px; font-weight: 200; line-height: 25px; }
-        .ghost:hover { background: #242526; color: #e0e0e0; }
-        .context-toggle { width: 30px; height: 30px; font-size: 0; color: #a8a8a8; }
-        .context-toggle input { display: none; }
-        .context-toggle::before { content: "✋"; font-size: 17px; filter: grayscale(1); opacity: .75; }
-        .send { width: 34px; height: 34px; margin-left: 0; border: 0; background: #777879; color: #171819; }
-        .send:hover { background: #a7a7a7; }
-        .send svg { width: 17px; height: 17px; }
-        .permission-wrap { position: relative; }
-        .permission-menu { display: none; position: absolute; left: 0; bottom: 38px; width: min(250px, calc(100vw - 20px)); max-height: 190px; overflow-y: auto; padding: 4px; background: #202122; border: 1px solid #414243; border-radius: 8px; box-shadow: 0 8px 24px rgba(0,0,0,.35); z-index: 10; }
-        .permission-menu.open { display: block; }
-        .permission-option { display: grid; grid-template-columns: 22px 1fr 16px; align-items: center; gap: 4px; width: 100%; padding: 5px 6px; border: 0; border-radius: 5px; background: transparent; color: #d0d0d0; text-align: left; cursor: pointer; }
-        .permission-option:hover { background: #2b2c2d; }
-        .permission-option strong { display: block; font-size: 12px; font-weight: 400; }
-        .permission-option small { display: block; margin-top: 1px; color: #969696; font-size: 10px; line-height: 1.25; }
-        .permission-option.selected::after { content: "✓"; color: #bdbdbd; font-size: 16px; }
-        .permission-option.full strong, .permission-option.full small { color: #d1a900; }
-        .permission-wrap .context-toggle { width: 30px; padding: 0; border: 0; background: transparent; color: #858585; }
-        .permission-wrap .context-toggle::before { display: none; }
-        .permission-wrap .context-toggle span { display: none; }
-        .permission-wrap .context-toggle::after { display: none; }
-        .permission-icon { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
-        .permission-wrap .context-toggle .permission-icon { display: block; }
-        .permission-option > .permission-symbol { display: grid; place-items: center; font-size: inherit; color: #aaa; }
-        .permission-option > .permission-symbol::after { content: none; }
-        .permission-option > .permission-symbol .permission-icon { width: 16px; height: 16px; }
-        .permission-option > span:first-child { font-size: 0; }
-        .permission-option > span:first-child::after { font-size: 14px; }
-        .permission-option:nth-child(1) > span:first-child::after { content: "\\270b"; }
-        .permission-option:nth-child(2) > span:first-child::after { content: "\\2713"; }
-        .permission-option:nth-child(3) > span:first-child::after { content: "\\26a0"; }
-        .active-file-toggle { display: none; }
-        .model-picker { position: relative; min-width: 0; }
-        .composer-model { width: 100%; height: 30px; padding: 0 6px; overflow: hidden; border: 0; background: #171819; color: #b8b8b8; font-size: 12px; text-align: left; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
-        .model-menu { display: none; position: absolute; right: 0; bottom: 36px; width: 210px; max-height: 220px; overflow-y: auto; padding: 4px; background: #202122; border: 1px solid #414243; border-radius: 5px; box-shadow: 0 8px 24px rgba(0,0,0,.4); z-index: 11; }
-        .model-menu.open { display: block; }
-        .model-option { display: block; width: 100%; padding: 8px 9px; border: 0; border-radius: 3px; background: transparent; color: #d0d0d0; text-align: left; cursor: pointer; }
-        .model-option:hover, .model-option.selected { background: #303132; color: #fff; }
-        .file-access { display: none; margin: -2px 0 6px; }
-        .file-access.open { display: block; }
-        .file-access input { width: 100%; height: 34px; padding: 0 9px; border: 1px solid #4c4d4e; border-radius: 5px; background: #202122; color: #d4d4d4; font-size: 14px; }
-        .file-access input::placeholder { color: #626364; }
-        .file-access small { display: block; padding: 5px 8px 0; color: #b7b7b7; font-size: 12px; }
-        .file-chip { background: #252627; border-color: #454647; color: #aaa; border-radius: 12px; }
-        .fish-pond { display: none; }
-        .message-queue { background: #202122; }
     </style>
 </head>
 <body class="layout-${layout}">
@@ -706,16 +621,12 @@ export function getChatHtml(layout: 'sidebar' | 'panel', logoUri: string): strin
             </div>
         </header>
 
-        <div class="model-row">
-            <span class="model-label">Model</span>
-            <select id="modelSelectLegacy" title="Model for the current mode">
-                <option value="">Loading models…</option>
-            </select>
-        </div>
-
         <div class="thread">
             <div class="messages" id="chatContainer">
                 <div class="empty" id="emptyState">
+                    ${spongebobUri ? `<div class="empty-mark"><img id="stickerImg" src="${spongebobUri}" onload="removeWhiteBackground(this)" alt="Sticker" /></div>` : ''}
+                    <h2>HyperCursor</h2>
+                    <p>Ask questions, edit code, or plan architecture with your local LLM.</p>
                 </div>
             </div>
         </div>
@@ -727,35 +638,27 @@ export function getChatHtml(layout: 'sidebar' | 'panel', logoUri: string): strin
             <textarea id="promptInput" placeholder="Ask about this file or your code..."></textarea>
             <div class="file-access" id="fileAccess">
                 <input id="fileAccessInput" placeholder="e.g. extension.ts or src/providers/chatViewProvider.ts" />
-                <small>Grant the model access to a file. Press Enter to confirm or Escape to cancel.</small>
+                <small>Grant file access. Press Enter to confirm or Escape to cancel.</small>
             </div>
             <div class="composer-bar">
-                <button class="ghost" id="attachBtn" title="Grant file access by name">Attach</button>
-                <button class="ghost terminal-btn" id="terminalBtn" title="Copy last terminal output into chat" aria-label="Copy last terminal output into chat">
-                    <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="m7 9 3 3-3 3M12 15h5"/></svg>
-                </button>
+                <button class="ghost" id="attachBtn" title="Grant file access by name">+ Attach</button>
+                <button class="ghost" id="terminalBtn" title="Copy last terminal output into chat">&gt;_ Terminal</button>
                 <div class="permission-wrap">
-                    <button class="context-toggle" id="permissionBtn" title="Permissions" aria-label="Permissions">
-                        <svg class="permission-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 12V5.5a1.5 1.5 0 0 1 3 0V11"/><path d="M11 11V4a1.5 1.5 0 0 1 3 0v7"/><path d="M14 11V5.5a1.5 1.5 0 0 1 3 0v7"/><path d="M17 12V8a1.5 1.5 0 0 1 3 0v7.5a5.5 5.5 0 0 1-5.5 5.5h-1A5.5 5.5 0 0 1 8 15.5V12l-1.2-1.2a1.5 1.5 0 0 0-2.1 2.1l3.6 3.6"/></svg>
-                    </button>
+                    <button class="ghost" id="permissionBtn" title="Permissions">✋ Permissions</button>
                     <div class="permission-menu" id="permissionMenu">
                         <button class="permission-option selected" data-permission="ask">
-                            <span class="permission-symbol"><svg class="permission-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 12V5.5a1.5 1.5 0 0 1 3 0V11"/><path d="M11 11V4a1.5 1.5 0 0 1 3 0v7"/><path d="M14 11V5.5a1.5 1.5 0 0 1 3 0v7"/><path d="M17 12V8a1.5 1.5 0 0 1 3 0v7.5a5.5 5.5 0 0 1-5.5 5.5h-1A5.5 5.5 0 0 1 8 15.5V12l-1.2-1.2a1.5 1.5 0 0 0-2.1 2.1l3.6 3.6"/></svg></span><span><strong>Ask for approval</strong><small>Always ask to edit external files and use the internet</small></span>
+                            <strong>Ask for approval</strong><small>Ask before editing files</small>
                         </button>
                         <button class="permission-option" data-permission="approve">
-                            <span>◉</span><span><strong>Approve for me</strong><small>Only ask for actions detected as potentially unsafe</small></span>
+                            <strong>Approve for me</strong><small>Auto-approve safe actions</small>
                         </button>
-                        <button class="permission-option full" data-permission="full">
-                            <span>!</span><span><strong>Full access</strong><small>Unrestricted access to files granted to HyperCursor</small></span>
+                        <button class="permission-option" data-permission="full">
+                            <strong>Full access</strong><small>Unrestricted access</small>
                         </button>
                     </div>
                 </div>
-                <label class="context-toggle active-file-toggle">
-                    <input type="checkbox" id="includeContext" checked />
-                    <span>Active file</span>
-                </label>
                 <div class="model-picker">
-                    <button id="modelSelect" class="composer-model" title="Choose a model for the current mode">Loading models...</button>
+                    <button id="modelSelect" class="composer-model" title="Choose a model">Select model...</button>
                     <div id="modelMenu" class="model-menu"></div>
                 </div>
                 <button class="send" id="sendBtn" aria-label="Send message" title="Send message">
@@ -770,7 +673,6 @@ export function getChatHtml(layout: 'sidebar' | 'panel', logoUri: string): strin
         const chatContainer = document.getElementById('chatContainer');
         const promptInput = document.getElementById('promptInput');
         const sendBtn = document.getElementById('sendBtn');
-        const includeContext = document.getElementById('includeContext');
         const modelSelect = document.getElementById('modelSelect');
         const modelMenu = document.getElementById('modelMenu');
         const clearBtn = document.getElementById('clearBtn');
@@ -798,24 +700,99 @@ export function getChatHtml(layout: 'sidebar' | 'panel', logoUri: string): strin
             if (emptyState) emptyState.style.display = 'none';
         }
 
-        function showEmpty(text) {
+        function removeWhiteBackground(imgEl) {
+            if (!imgEl || imgEl.getAttribute('data-bg-removed')) return;
+            const src = imgEl.src || '';
+            if (/\.gif(\?.*)?$/i.test(src)) return; // Preserve animated GIF playback
+            try {
+                const canvas = document.createElement('canvas');
+                const ctx = canvas.getContext('2d');
+                const img = new Image();
+                img.crossOrigin = 'anonymous';
+                img.onload = function() {
+                    canvas.width = img.naturalWidth || img.width || 120;
+                    canvas.height = img.naturalHeight || img.height || 120;
+                    if (!canvas.width || !canvas.height) return;
+                    ctx.drawImage(img, 0, 0);
+                    const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+                    const data = imgData.data;
+                    for (let i = 0; i < data.length; i += 4) {
+                        const r = data[i], g = data[i+1], b = data[i+2];
+                        if (r > 230 && g > 230 && b > 230) {
+                            data[i+3] = 0; // Transparent
+                        }
+                    }
+                    ctx.putImageData(imgData, 0, 0);
+                    imgEl.src = canvas.toDataURL('image/png');
+                    imgEl.setAttribute('data-bg-removed', 'true');
+                };
+                img.src = imgEl.src;
+            } catch (e) {
+                // Fallback
+            }
+        }
+
+        const spongebobUri = "${spongebobUri || ''}";
+        function showEmpty() {
             chatContainer.innerHTML = '';
             const el = document.createElement('div');
             el.className = 'empty';
             el.id = 'emptyState';
-            el.innerHTML = '';
+            const imgHtml = spongebobUri ? '<div class="empty-mark"><img id="stickerImg" src="' + spongebobUri + '" onload="removeWhiteBackground(this)" alt="Sticker" /></div>' : '';
+            el.innerHTML = imgHtml + '<h2>HyperCursor</h2><p>Ask questions, edit code, or plan architecture with your local LLM.</p>';
             chatContainer.appendChild(el);
+            const imgEl = el.querySelector('#stickerImg');
+            if (imgEl) removeWhiteBackground(imgEl);
         }
+
+        let pastedImages = [];
+
+        function renderImageChips() {
+            attachedFiles.querySelectorAll('.image-chip').forEach((el) => el.remove());
+            pastedImages.forEach((imgSrc, idx) => {
+                const chip = document.createElement('div');
+                chip.className = 'file-chip image-chip';
+                chip.innerHTML = '<img src="' + imgSrc + '" style="width: 18px; height: 18px; object-fit: cover; border-radius: 3px;" /> <span>Pasted Image</span> <button type="button">×</button>';
+                chip.querySelector('button').onclick = () => {
+                    pastedImages.splice(idx, 1);
+                    renderImageChips();
+                };
+                attachedFiles.appendChild(chip);
+            });
+        }
+
+        promptInput.addEventListener('paste', (e) => {
+            const items = e.clipboardData && e.clipboardData.items;
+            if (!items) return;
+            for (let i = 0; i < items.length; i++) {
+                const item = items[i];
+                if (item.type.indexOf('image') !== -1) {
+                    e.preventDefault();
+                    const blob = item.getAsFile();
+                    if (!blob) continue;
+                    const reader = new FileReader();
+                    reader.onload = (event) => {
+                        const base64 = event.target.result;
+                        pastedImages.push(base64);
+                        renderImageChips();
+                    };
+                    reader.readAsDataURL(blob);
+                }
+            }
+        });
 
         function sendMessage() {
             const text = promptInput.value.trim();
-            if (!text) return;
+            if (!text && pastedImages.length === 0) return;
             vscode.postMessage({
                 type: 'sendMessage',
                 text: text,
-                includeContext: includeContext.checked
+                images: pastedImages,
+                includeContext: true
             });
             promptInput.value = '';
+            pastedImages = [];
+            renderImageChips();
         }
 
         function renderQueue(items) {
@@ -865,60 +842,70 @@ export function getChatHtml(layout: 'sidebar' | 'panel', logoUri: string): strin
         }
 
         sendBtn.addEventListener('click', sendMessage);
-        permissionBtn.addEventListener('click', (e) => {
-            e.stopPropagation();
-            permissionMenu.classList.toggle('open');
-        });
-        permissionOptions.forEach((option) => {
-            option.addEventListener('click', () => {
-                permissionOptions.forEach((item) => item.classList.remove('selected'));
-                option.classList.add('selected');
-                permissionMenu.classList.remove('open');
-                vscode.postMessage({ type: 'setPermissionMode', mode: option.getAttribute('data-permission') });
+        if (permissionBtn && permissionMenu) {
+            permissionBtn.addEventListener('click', (e) => {
+                e.stopPropagation();
+                permissionMenu.classList.toggle('open');
             });
+            permissionOptions.forEach((option) => {
+                option.addEventListener('click', () => {
+                    permissionOptions.forEach((item) => item.classList.remove('selected'));
+                    option.classList.add('selected');
+                    permissionMenu.classList.remove('open');
+                    vscode.postMessage({ type: 'setPermissionMode', mode: option.getAttribute('data-permission') });
+                });
+            });
+        }
+        document.addEventListener('click', () => {
+            if (permissionMenu) permissionMenu.classList.remove('open');
+            if (modelMenu) modelMenu.classList.remove('open');
         });
-        document.addEventListener('click', () => permissionMenu.classList.remove('open'));
-        modelSelect.addEventListener('click', (e) => {
-            e.stopPropagation();
-            modelMenu.classList.toggle('open');
-        });
-        document.addEventListener('click', () => modelMenu.classList.remove('open'));
+        if (modelSelect && modelMenu) {
+            modelSelect.addEventListener('click', (e) => {
+                e.stopPropagation();
+                modelMenu.classList.toggle('open');
+            });
+        }
         promptInput.addEventListener('keydown', (e) => {
             if (e.key === 'Enter' && !e.shiftKey) {
                 e.preventDefault();
                 sendMessage();
             }
         });
-        clearBtn.addEventListener('click', () => vscode.postMessage({ type: 'clearHistory' }));
-        refreshBtn.addEventListener('click', () => vscode.postMessage({ type: 'refreshModels' }));
-        settingsBtn.addEventListener('click', () => vscode.postMessage({ type: 'openSettings' }));
-        attachBtn.addEventListener('click', () => {
-            fileAccess.classList.add('open');
-            fileAccessInput.focus();
-        });
-        terminalBtn.addEventListener('click', () => vscode.postMessage({ type: 'copyTerminalOutput' }));
-        fileAccessInput.addEventListener('keydown', (e) => {
-            if (e.key === 'Escape') {
-                fileAccess.classList.remove('open');
-                fileAccessInput.value = '';
-            } else if (e.key === 'Enter') {
-                e.preventDefault();
-                const path = fileAccessInput.value.trim();
-                if (path) vscode.postMessage({ type: 'attachFilePath', path });
-                fileAccess.classList.remove('open');
-                fileAccessInput.value = '';
-            }
-        });
+        if (clearBtn) clearBtn.addEventListener('click', () => vscode.postMessage({ type: 'clearHistory' }));
+        if (refreshBtn) refreshBtn.addEventListener('click', () => vscode.postMessage({ type: 'refreshModels' }));
+        if (settingsBtn) settingsBtn.addEventListener('click', () => vscode.postMessage({ type: 'openSettings' }));
+        if (attachBtn && fileAccess && fileAccessInput) {
+            attachBtn.addEventListener('click', () => {
+                fileAccess.classList.add('open');
+                fileAccessInput.focus();
+            });
+            fileAccessInput.addEventListener('keydown', (e) => {
+                if (e.key === 'Escape') {
+                    fileAccess.classList.remove('open');
+                    fileAccessInput.value = '';
+                } else if (e.key === 'Enter') {
+                    e.preventDefault();
+                    const path = fileAccessInput.value.trim();
+                    if (path) vscode.postMessage({ type: 'attachFilePath', path });
+                    fileAccess.classList.remove('open');
+                    fileAccessInput.value = '';
+                }
+            });
+        }
+        if (terminalBtn) terminalBtn.addEventListener('click', () => vscode.postMessage({ type: 'copyTerminalOutput' }));
         if (popoutBtn) popoutBtn.addEventListener('click', () => vscode.postMessage({ type: 'openFloating' }));
-        planModeBtn.addEventListener('click', () => vscode.postMessage({ type: 'setMode', mode: 'plan' }));
-        codeModeBtn.addEventListener('click', () => vscode.postMessage({ type: 'setMode', mode: 'code' }));
+        if (planModeBtn) planModeBtn.addEventListener('click', () => vscode.postMessage({ type: 'setMode', mode: 'plan' }));
+        if (codeModeBtn) codeModeBtn.addEventListener('click', () => vscode.postMessage({ type: 'setMode', mode: 'code' }));
+
         function setModeUi(mode) {
-            planModeBtn.classList.toggle('active', mode === 'plan');
-            codeModeBtn.classList.toggle('active', mode === 'code');
-            modelLabel.textContent = mode === 'plan' ? 'Plan model' : 'Code model';
+            if (planModeBtn) planModeBtn.classList.toggle('active', mode === 'plan');
+            if (codeModeBtn) codeModeBtn.classList.toggle('active', mode === 'code');
+            if (modelLabel) modelLabel.textContent = mode === 'plan' ? 'Plan model' : 'Code model';
         }
 
         function renderAttached(files) {
+            if (!attachedFilesEl) return;
             attachedFilesEl.innerHTML = '';
             (files || []).forEach((f) => {
                 const chip = document.createElement('span');
@@ -949,6 +936,7 @@ export function getChatHtml(layout: 'sidebar' | 'panel', logoUri: string): strin
             const message = event.data;
             switch (message.type) {
                 case 'modelList':
+                    if (!modelMenu || !modelSelect) break;
                     modelMenu.innerHTML = '';
                     if (message.mode) setModeUi(message.mode);
                     const models = (message.models && message.models.length) ? message.models : [message.currentModel];
@@ -966,7 +954,7 @@ export function getChatHtml(layout: 'sidebar' | 'panel', logoUri: string): strin
                         });
                         modelMenu.appendChild(option);
                     });
-                    modelSelect.textContent = message.currentModel || 'No models available';
+                    modelSelect.textContent = message.currentModel || models[0] || 'Select model...';
                     break;
                 case 'uiState':
                     setModeUi(message.mode);
@@ -982,8 +970,8 @@ export function getChatHtml(layout: 'sidebar' | 'panel', logoUri: string): strin
                     break;
                 case 'terminalOutput':
                     promptInput.value = (promptInput.value.trim()
-                        ? promptInput.value.trim() + '\n\n'
-                        : '') + 'Terminal output:\n' + message.text;
+                        ? promptInput.value.trim() + '\\n\\n'
+                        : '') + 'Terminal output:\\n' + message.text;
                     promptInput.focus();
                     promptInput.selectionStart = promptInput.selectionEnd = promptInput.value.length;
                     break;
@@ -1032,7 +1020,7 @@ export function getChatHtml(layout: 'sidebar' | 'panel', logoUri: string): strin
                     chatContainer.appendChild(errDiv);
                     break;
                 case 'historyCleared':
-                    showEmpty('Grant a file, choose Plan or Code, then ask your local model.');
+                    showEmpty();
                     currentAssistantMessage = null;
                     updateGenerationUi(false);
                     renderQueue([]);
@@ -1052,6 +1040,9 @@ export function getChatHtml(layout: 'sidebar' | 'panel', logoUri: string): strin
                     break;
             }
         });
+
+        // Tell the extension that this listener is ready before it sends initial state.
+        vscode.postMessage({ type: 'webviewReady' });
 
         function escapeHtml(text) {
             return String(text).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
@@ -1086,6 +1077,7 @@ export function getChatHtml(layout: 'sidebar' | 'panel', logoUri: string): strin
         }
 
         function attachCodeActionListeners(container) {
+            if (!container) return;
             container.querySelectorAll('.insert-btn').forEach(btn => {
                 btn.onclick = () => vscode.postMessage({ type: 'insertCode', code: decodeURIComponent(btn.getAttribute('data-code')) });
             });

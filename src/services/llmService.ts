@@ -3,6 +3,7 @@ import * as vscode from 'vscode';
 export interface ChatMessage {
     role: 'system' | 'user' | 'assistant';
     content: string;
+    images?: string[];
 }
 
 export type AgentMode = 'plan' | 'code';
@@ -33,6 +34,13 @@ const fetchWithTimeout = async (input: string, init: RequestInit = {}, timeoutMs
     } finally {
         clearTimeout(timeout);
     }
+};
+
+/** Accept either a server root (http://localhost:1234) or its OpenAI API root
+ * (http://localhost:1234/v1) without accidentally requesting /v1/v1/.... */
+const openAiEndpoint = (baseUrl: string, path: string): string => {
+    const apiRoot = /\/v1$/i.test(baseUrl) ? baseUrl : `${baseUrl}/v1`;
+    return `${apiRoot}/${path}`;
 };
 
 export function getConfig(): LLMConfig {
@@ -68,26 +76,40 @@ export class LLMService {
     static async fetchAvailableModels(): Promise<string[]> {
         const config = getConfig();
         const isOllama = config.provider.includes('Ollama');
-        const endpoint = isOllama 
-            ? `${config.baseUrl}/api/tags`
-            : `${config.baseUrl}/v1/models`;
-
-        try {
-            const res = await fetchWithTimeout(endpoint, {}, 5000);
-            if (!res.ok) {
-                return [config.model];
+        
+        const urlsToTry: string[] = [];
+        if (isOllama) {
+            urlsToTry.push(`${config.baseUrl}/api/tags`);
+            if (config.baseUrl.includes('localhost')) {
+                urlsToTry.push(`${config.baseUrl.replace('localhost', '127.0.0.1')}/api/tags`);
             }
-            const data: any = await res.json();
-            if (isOllama && data.models && Array.isArray(data.models)) {
-                return data.models.map((m: any) => m.name || m.model);
-            } else if (data.data && Array.isArray(data.data)) {
-                return data.data.map((m: any) => m.id);
+        } else {
+            urlsToTry.push(openAiEndpoint(config.baseUrl, 'models'));
+            if (config.baseUrl.includes('localhost')) {
+                urlsToTry.push(openAiEndpoint(config.baseUrl.replace('localhost', '127.0.0.1'), 'models'));
             }
-            return [config.model];
-        } catch (err) {
-            console.error('Failed to fetch models:', err);
-            return [config.model];
         }
+
+        for (const endpoint of urlsToTry) {
+            try {
+                const res = await fetchWithTimeout(endpoint, {}, 4000);
+                if (!res.ok) {
+                    continue;
+                }
+                const data: any = await res.json();
+                if (isOllama && data.models && Array.isArray(data.models)) {
+                    const list = data.models.map((m: any) => m.name || m.model).filter(Boolean);
+                    if (list.length > 0) return list;
+                } else if (data.data && Array.isArray(data.data)) {
+                    const list = data.data.map((m: any) => m.id).filter(Boolean);
+                    if (list.length > 0) return list;
+                }
+            } catch (err) {
+                // Try next endpoint fallback if available
+            }
+        }
+
+        return [config.model];
     }
 
     /**
@@ -119,18 +141,37 @@ export class LLMService {
 
         const url = isOllama 
             ? `${config.baseUrl}/api/chat`
-            : `${config.baseUrl}/v1/chat/completions`;
+            : openAiEndpoint(config.baseUrl, 'chat/completions');
+
+        const formattedMessages = isOllama
+            ? allMessages.map((m) => ({
+                role: m.role,
+                content: m.content,
+                ...(m.images && m.images.length > 0 ? {
+                    images: m.images.map((img) => img.replace(/^data:image\/\w+;base64,/, ''))
+                } : {})
+            }))
+            : allMessages.map((m) => {
+                if (m.images && m.images.length > 0 && m.role === 'user') {
+                    const contentParts: any[] = [{ type: 'text', text: m.content || ' ' }];
+                    m.images.forEach((img) => {
+                        contentParts.push({ type: 'image_url', image_url: { url: img } });
+                    });
+                    return { role: m.role, content: contentParts };
+                }
+                return { role: m.role, content: m.content };
+            });
 
         const payload = isOllama
             ? {
                 model,
-                messages: allMessages,
+                messages: formattedMessages,
                 stream: true,
                 options: { temperature: config.temperature }
               }
             : {
                 model,
-                messages: allMessages,
+                messages: formattedMessages,
                 temperature: config.temperature,
                 stream: true
               };
@@ -249,7 +290,7 @@ export class LLMService {
             const data: any = await res.json();
             return data.response || '';
         } else {
-            const url = `${config.baseUrl}/v1/completions`;
+            const url = openAiEndpoint(config.baseUrl, 'completions');
             const res = await fetchWithTimeout(url, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },

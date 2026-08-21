@@ -2,8 +2,16 @@ import * as vscode from 'vscode';
 import { LLMService } from '../services/llmService';
 
 export class HyperCursorInlineCompletionProvider implements vscode.InlineCompletionItemProvider {
-
-    private static outputChannel = vscode.window.createOutputChannel('HyperCursor Debug');
+    /**
+     * Do not create a VS Code output channel from a module/class initializer.
+     * Extension shutdown can begin while VS Code is still completing that
+     * asynchronous request, which attempts to register the channel in an
+     * already-disposed store. The extension-host console remains available for
+     * diagnostics and is shown in the "Log (Extension Host)" output channel.
+     */
+    private log(message: string): void {
+        console.debug(`[HyperCursor] ${message}`);
+    }
 
     async provideInlineCompletionItems(
         document: vscode.TextDocument,
@@ -19,9 +27,7 @@ export class HyperCursorInlineCompletionProvider implements vscode.InlineComplet
         // Get line content up to cursor
         const lineText = document.lineAt(position.line).text.substring(0, position.character);
 
-        HyperCursorInlineCompletionProvider.outputChannel.appendLine(
-            `[Inline] Triggered at line ${position.line}, col ${position.character}. Line text: "${lineText}"`
-        );
+        this.log(`[Inline] Triggered at line ${position.line}, col ${position.character}. Line text: "${lineText}"`);
 
         // Get up to 25 lines preceding for prompt context
         const startLine = Math.max(0, position.line - 25);
@@ -38,9 +44,7 @@ export class HyperCursorInlineCompletionProvider implements vscode.InlineComplet
         try {
             let completionText = await LLMService.getQuickCompletion(prompt, 32);
 
-            HyperCursorInlineCompletionProvider.outputChannel.appendLine(
-                `[Inline] LLM Raw Response: "${completionText}"`
-            );
+            this.log(`[Inline] LLM Raw Response: "${completionText}"`);
 
             if (!completionText) {
                 return undefined;
@@ -69,16 +73,12 @@ export class HyperCursorInlineCompletionProvider implements vscode.InlineComplet
                 return undefined;
             }
 
-            HyperCursorInlineCompletionProvider.outputChannel.appendLine(
-                `[Inline] Cleaned Suggestion: "${cleaned}"`
-            );
+            this.log(`[Inline] Cleaned Suggestion: "${cleaned}"`);
 
             const item = new vscode.InlineCompletionItem(cleaned, new vscode.Range(position, position));
             return [item];
         } catch (error) {
-            HyperCursorInlineCompletionProvider.outputChannel.appendLine(
-                `[Inline] Error: ${error}`
-            );
+            this.log(`[Inline] Error: ${error}`);
             console.error('[HyperCursor] Inline completion error:', error);
             return undefined;
         }

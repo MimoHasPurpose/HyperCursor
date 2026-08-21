@@ -1,115 +1,86 @@
-# HyperCursor
+# HyperCursor (GANG)
 
-HyperCursor is a VS Code extension for working with local language models. It connects to Ollama or an OpenAI-compatible local server such as LM Studio, llama.cpp, or vLLM.
+<img src="media/spongebob.gif" align="right" width="130" style="float: right; margin-top: -15px; margin-left: 10px;" alt="SpongeBob Sticker" />
+
+HyperCursor is a local-first VS Code extension for working with local language models. It connects to Ollama or an OpenAI-compatible local server such as LM Studio, llama.cpp, or vLLM.
 
 ## Features
 
-### Chat and context
+### Standalone Panel View (`GANG`)
 
-- Streaming chat responses in a VS Code sidebar or editor panel
-- FIFO message queue: send follow-up prompts while a response is generating; queued prompts run automatically in order
-- Remove individual queued prompts or clear the whole queue
-- Plan Mode and Code Mode, each with its own model and system prompt
-- Model discovery from the configured local server
-- Model selection directly in the chat composer
-- Active-editor context, including the current selection or file
-- Explicit file access through the `+` button or `@filename` mentions
-- Copy the last VS Code terminal command output into the chat composer
-- Removable attached-file chips
-- Persistent project instructions from supported files:
-  - `AGENTS.md`
-  - `CLAUDE.md`
-  - `GEMINI.md`
-  - `.cursorrules`
-  - `.cursor/rules/index.mdc`
-  - `.codex/instructions.md`
-  - `.kiro/steering/*.md`
+- Dedicated top-level tab container **`GANG`** in VS Code's panel bar (`Codex` | `GANG` | `Claude Code`)
+- Side-by-side floating editor panel (`Ctrl+Alt+L` / `Cmd+Alt+L`) for unobstructed coding
 
-### Code actions
+### Multimodal Vision & Clipboard Integration
 
-- Inline edit with `Ctrl+K` on Windows/Linux or `Cmd+K` on macOS
-- Explain selected code
-- Refactor selected code
-- Fix and debug selected code
-- Generate unit tests
-- Insert generated code at the cursor
-- Replace the current selection
-- Apply complete generated files after access has been granted
+- **Clipboard Image & Text Pasting (`Ctrl+V` / `Cmd+V`)**: Paste screenshots and images directly into the chat prompt box
+- **Image Preview Chips**: Automatic image preview attachment chips before sending
+- **Vision Model Payloads**: Native base64 vision formatting for Ollama (`llava`, `qwen2-vl`, `llama3.2-vision`) and OpenAI-compatible endpoints (`/v1/chat/completions`)
 
-File writes are protected by two checks: the target must be inside the current workspace, and the file must already be granted to HyperCursor. The permission menu controls whether an edit requires confirmation.
+### UI & Styling
 
-### Local project intelligence
+- **Monospace Font Stack**: Editor monospace typography (`Cascadia Code`, `Consolas`, `Courier New`) applied to toolbar buttons, brand header, and prompt inputs
+- **Far-Right Push Button**: Blue send/push button (`↑`) aligned neatly to the far right end of the composer bar
+- **Animated GIF & Custom Hero Sticker**: Floating animated GIF sticker support with dynamic white-background removal for static images
 
-- Codebase indexing for text and source files
-- Automatic relevant-file snippets added to prompts
-- Manual rebuild through `HyperCursor: Index Codebase`
-- Ignored folders include `.git`, `.hypercursor`, `node_modules`, `dist`, `build`, virtual environments, and coverage output
-- Files are indexed in memory and are not uploaded or written as an index database
+### Chat and Context
 
-### Documentation lookup
+- **Fast Local Model Discovery**: Dual-IP fallback (`127.0.0.1` and `localhost`) for instant model hydration without UI hangs
+- **FIFO Message Queue**: Send follow-up prompts while a response is generating; queued prompts run automatically in order
+- **Plan & Code Modes**: Dedicated models and system prompts for architecture planning vs. direct code generation
+- **Context Injection**: Active editor file, selection, and terminal output attachment
+- **Explicit File Access**: Grant files via `@filename` or the `+` button for direct full-file editing
+- **Project Rules Ingestion**: Automatically reads `AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, `.cursorrules`, and `.codex/instructions.md`
 
-`HyperCursor: Fetch Library Documentation` detects a library in the active file and can summarize official documentation through the selected model.
+### Code Actions
 
-Supported libraries:
+- **Inline Edit (`Ctrl+K` / `Cmd+K`)**: Transform code directly at your cursor
+- **Context Menu Actions**: Explain code, Refactor, Fix/Debug, and Generate Unit Tests
+- **1-Click Applying**: `Insert`, `Replace Selection`, and `Apply to File` action buttons on generated code blocks
 
-- NumPy
-- Pandas
-- React
+### Local Project Intelligence
 
-Documentation is fetched only from an allowlisted official documentation URL and is size-limited before being sent to the model.
+- **In-Memory Codebase Indexer**: Ranks and injects relevant workspace code snippets automatically
+- **Documentation Lookup**: `HyperCursor: Fetch Library Documentation` fetches and summarizes docs for NumPy, Pandas, and React
 
-### Inline completions
+### Sequential Conversation History
 
-Ghost-text completions use the configured inline-completion model, or the main model when no separate model is configured. The completion request includes a limited amount of code before the cursor.
+- **Sequential Markdown Export**: Conversations save automatically as `conv1.md`, `conv2.md`, `conv3.md`, ... in `.hypercursor/conversations/`
+- **History Viewer (`Ctrl+Alt+H` / `Cmd+Alt+H`)**: Quick Pick menu to search and reload past sessions
 
-### Local conversation history
+## Quick Installation
 
-When `hyperCursor.saveConversations` is enabled, conversations are saved inside the opened project:
+### Option 1: Install Pre-built VSIX
 
-```text
-your-project/.hypercursor/conversations/*.md
+Run this command in your terminal from the repository folder:
+
+```bash
+code --install-extension hyper-cursor-0.2.2.vsix
 ```
 
-New conversations use readable Markdown with metadata, user messages, and assistant responses. Older JSON conversation files remain readable for compatibility.
-
-## Requirements
-
-- VS Code 1.85 or later
-- Node.js 18 or later
-- Ollama or an OpenAI-compatible local inference server
-
-## Development setup
-
-Run these commands from the directory containing this README and `package.json`:
+### Option 2: Build & Install from Source
 
 ```bash
 npm install
 npm run typecheck
-npm run compile
+npm run package
+npx @vscode/vsce package --no-dependencies
+code --install-extension hyper-cursor-0.2.2.vsix
 ```
 
-Press `F5` in VS Code to launch an Extension Development Host.
-
-For continuous compilation:
-
-```bash
-npm run watch
-```
-
-## Local model setup
+## Local Model Setup
 
 ### Ollama
 
 ```bash
-ollama run qwen2.5-coder
+ollama run qwen2.5-coder:3b
 ```
 
-The default Ollama endpoint is `http://localhost:11434`.
+Default endpoint: `http://localhost:11434`
 
-### LM Studio and other OpenAI-compatible servers
+### LM Studio & OpenAI-Compatible Servers
 
-Start the local server, then configure the provider and base URL in VS Code settings. A common LM Studio endpoint is:
-
+Start your local server and configure the endpoint in VS Code settings:
 ```text
 http://localhost:1234/v1
 ```
@@ -126,48 +97,33 @@ http://localhost:1234/v1
 | `hyperCursor.inlineCompletionModel` | Empty | Optional faster model for completions |
 | `hyperCursor.temperature` | `0.2` | Sampling temperature |
 | `hyperCursor.enableInlineCompletions` | `true` | Enable ghost-text completions |
-| `hyperCursor.saveConversations` | `true` | Save conversations as Markdown in the workspace |
-| `hyperCursor.systemPrompt` | Built-in assistant prompt | General system prompt |
-| `hyperCursor.planModeSystemPrompt` | Built-in planning prompt | Plan Mode system prompt |
-| `hyperCursor.codeModeSystemPrompt` | Built-in coding prompt | Code Mode system prompt |
+| `hyperCursor.saveConversations` | `true` | Save conversations as sequential Markdown in workspace |
 
-## Commands
+## Commands & Shortcuts
 
-| Command | Shortcut or location | Purpose |
+| Command | Shortcut | Purpose |
 | --- | --- | --- |
 | `HyperCursor: Focus Chat` | `Ctrl+Shift+L` / `Cmd+Shift+L` | Focus the chat view |
-| `HyperCursor: Open Floating Window` | `Ctrl+Alt+L` / `Cmd+Alt+L` | Open the chat in an editor panel |
+| `HyperCursor: Open Floating Window` | `Ctrl+Alt+L` / `Cmd+Alt+L` | Open side-by-side editor panel |
 | `HyperCursor: Inline Edit Code` | `Ctrl+K` / `Cmd+K` | Ask for an inline edit or generation |
 | `HyperCursor: Switch to Plan Mode` | `Ctrl+Alt+P` / `Cmd+Alt+P` | Switch planning model and prompt |
 | `HyperCursor: Switch to Code Mode` | `Ctrl+Alt+C` / `Cmd+Alt+C` | Switch coding model and prompt |
 | `HyperCursor: Select File for Context` | `Ctrl+Alt+F` / `Cmd+Alt+F` | Grant a file by name or path |
 | `HyperCursor: View Saved Conversations` | `Ctrl+Alt+H` / `Cmd+Alt+H` | Load a local conversation |
-| `HyperCursor: Explain Selected Code` | Editor context menu | Explain the selection |
-| `HyperCursor: Refactor Selected Code` | Editor context menu | Refactor the selection |
-| `HyperCursor: Fix / Debug Selected Code` | Editor context menu | Analyze and fix problems |
-| `HyperCursor: Generate Unit Tests` | Editor context menu | Generate tests |
-| `HyperCursor: Fetch Library Documentation` | Command Palette | Fetch and summarize official docs |
-| `HyperCursor: Index Codebase` | Command Palette | Rebuild the local code index |
 
-## Build a VSIX
+## Sharing on GitHub
+
+To share HyperCursor on GitHub:
 
 ```bash
-npm install
-npm run typecheck
-npm run package
-npx @vscode/vsce package --no-dependencies
+git init
+git add .
+git commit -m "Initial commit: HyperCursor v0.2.2"
+git branch -M main
+git remote add origin https://github.com/YOUR_USERNAME/HyperCursor.git
+git push -u origin main
 ```
-
-Install the generated package locally with:
-
-```bash
-code --install-extension hyper-cursor-0.2.0.vsix
-```
-
-## Privacy and limitations
-
-HyperCursor sends context to the endpoint configured in `hyperCursor.baseUrl`. With a local endpoint, requests stay on your machine. The extension does not currently provide terminal execution, MCP integrations, cloud synchronization, or a voice-dictation UI.
 
 ## License
 
-MIT
+Licensed under the Apache License 2.0.

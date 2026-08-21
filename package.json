@@ -4,7 +4,11 @@
   "description": "A local-first VS Code coding assistant powered by Ollama and OpenAI-compatible local LLM servers.",
   "version": "0.2.2",
   "publisher": "hyper-cursor",
-  "license": "SEE LICENSE IN LICENSE",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/hyper-cursor/HyperCursor.git"
+  },
   "engines": {
     "vscode": "^1.85.0"
   },
@@ -19,25 +23,25 @@
     "viewsContainers": {
       "activitybar": [
         {
-          "id": "hyperCursorSidebar",
-          "title": "HyperCursor",
+          "id": "gangSidebar",
+          "title": "GANG",
           "icon": "$(sparkle)"
         }
       ]
     },
     "views": {
-      "hyperCursorSidebar": [
+      "gangSidebar": [
         {
           "type": "webview",
           "id": "hyperCursorView",
-          "name": "Chat"
+          "name": "GANG"
         }
       ]
     },
     "commands": [
       {
         "command": "hyperCursor.focusChat",
-        "title": "HyperCursor: Focus Chat",
+        "title": "HyperCursor",
         "icon": "$(comment-discussion)"
       },
       {
@@ -225,7 +229,7 @@
   "scripts": {
     "vscode:prepublish": "npm run package",
     "compile": "esbuild ./src/extension.ts --bundle --outfile=dist/extension.js --external:vscode --format=cjs --platform=node",
-    "watch": "esbuild ./src/extension.ts --bundle --outfile=dist/extension.js --external:vscode --format=cjs --platform=node --watch",
+    "watch": "esbuild ./src/extension.ts --bundle --outfile=dist/extension.js --external:vscode --format=cjs --format=cjs --platform=node --watch",
     "package": "esbuild ./src/extension.ts --bundle --outfile=dist/extension.js --external:vscode --format=cjs --platform=node --minify",
     "typecheck": "tsc --noEmit"
   },

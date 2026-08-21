@@ -98,6 +98,7 @@ export class ConversationManager {
                     // Ignore malformed conversation files.
                 }
             }
+            conversations.sort((a, b) => b.timestamp - a.timestamp);
             return conversations;
         } catch (error) {
             console.error('Failed to list conversations:', error);
@@ -127,9 +128,25 @@ export class ConversationManager {
         return path.join(this.conversationsDir, conversation.filename);
     }
 
+    private static getStickerFileName(): string {
+        const workspaceFolder = vscode.workspace.workspaceFolders?.[0];
+        if (!workspaceFolder) return 'spongebob.gif';
+        const mediaDir = path.join(workspaceFolder.uri.fsPath, 'media');
+        try {
+            if (fs.existsSync(mediaDir)) {
+                const files = fs.readdirSync(mediaDir);
+                const match = files.find((f) => /\.(gif|png|jpg|jpeg|webp)$/i.test(f) && f !== 'logo.svg');
+                if (match) return match;
+            }
+        } catch {}
+        return 'spongebob.gif';
+    }
+
     private static toMarkdown(id: string, mode: 'plan' | 'code', timestamp: number, messages: ChatMessage[]): string {
         const visibleMessages = messages.filter((message) => message.role !== 'system');
+        const stickerFile = this.getStickerFileName();
         let markdown = `---\nid: ${id}\nmode: ${mode}\ntimestamp: ${timestamp}\nmessageCount: ${visibleMessages.length}\n---\n\n`;
+        markdown += `<img src="../../media/${stickerFile}" align="right" width="110" style="float: right; margin-top: -12px; margin-bottom: 10px; margin-left: 10px;" alt="Sticker" />\n\n`;
         markdown += `# HyperCursor Conversation\n\n`;
         markdown += `**Mode:** ${mode}\n\n**Date:** ${new Date(timestamp).toLocaleString()}\n\n---\n\n`;
 
@@ -175,6 +192,25 @@ export class ConversationManager {
     }
 
     private static generateId(): string {
-        return `conv_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`;
+        if (!this.conversationsDir || !fs.existsSync(this.conversationsDir)) {
+            return 'conv1';
+        }
+
+        try {
+            const files = fs.readdirSync(this.conversationsDir);
+            let maxIndex = 0;
+            for (const file of files) {
+                const match = file.match(/^conv_?(\d+)\.(md|json)$/i);
+                if (match) {
+                    const num = parseInt(match[1], 10);
+                    if (!isNaN(num) && num > maxIndex) {
+                        maxIndex = num;
+                    }
+                }
+            }
+            return `conv${maxIndex + 1}`;
+        } catch {
+            return 'conv1';
+        }
     }
 }
